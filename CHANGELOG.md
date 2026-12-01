@@ -7,6 +7,11 @@ are history.
 
 ## Unreleased
 
+- The web console now shows a full-screen game or 3D program on a graphics
+  card, for example Unreal with ogles2.library on a PiStorm. Before, httpd
+  refused such a screen with "front screen: no lock, not planar", because
+  the screen is not public.
+
 - The update check tells the mirror the installed version and the kind of
   stack, so the mirror can count which versions are in use. fetch sends
   its version instead of 1.0.

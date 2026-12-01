@@ -56,6 +56,18 @@ BOOL  http_rtg_attached_to(struct BitMap *bm);
 BOOL  http_rtg_read(struct BitMap *bm, struct RastPort *rp, UBYTE *dst,
                     UWORD y0, UWORD rows);
 
+/* A private screen's rows, read with no lock taken: the caller holds
+   LockIBase() and has checked that the screen is still listed and in front.
+   Picasso96 only, and only a bitmap on the board.  Same row layout as
+   http_rtg_read(); `width`, `height` and `bpp` are the geometry's.  `*first`
+   is TRUE on the first read of a bitmap, when the readback word is new. */
+BOOL  http_rtg_read_private(struct BitMap *bm, UBYTE *dst, ULONG stride,
+                            UWORD width, UWORD height, UBYTE bpp,
+                            UWORD y0, UWORD rows, BOOL *first);
+
+/* TRUE for a Picasso96 bitmap, asked by attribute only. */
+BOOL  http_rtg_owns_p96(struct BitMap *bm);
+
 ULONG http_rtg_word(char *out, ULONG cap);
 
 #endif /* AMINETXDUO_HTTPRTG_H */

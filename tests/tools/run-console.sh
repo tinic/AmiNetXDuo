@@ -27,6 +27,7 @@ LATENCY=""
 DEPTHS=()
 RTG=0
 PATTERN=0
+RTG_PRIVATE=0
 P96DIR="${AMINETXDUO_P96_DIR:-$HOME/amiga-assets/p96}"
 RTG_BOARD=uaegfx
 RTGMODES=""
@@ -57,7 +58,7 @@ CHIP=""
 
 say() { printf '%s=%s\n' "$1" "$2"; }
 
-while getopts "a:p:b:m:B:d:C:t:s:H:o:c:g:A:T:L:S:RP" opt; do
+while getopts "a:p:b:m:B:d:C:t:s:H:o:c:g:A:T:L:S:RPV" opt; do
     case "$opt" in
         a) ADDRESS="$OPTARG"; ADDRESS_SET=1 ;;
         p) PORT="$OPTARG" ;;
@@ -83,6 +84,7 @@ while getopts "a:p:b:m:B:d:C:t:s:H:o:c:g:A:T:L:S:RP" opt; do
            esac ;;
         R) RTG=1 ;;
         P) RTG=1; PATTERN=1 ;;
+        V) RTG=1; PATTERN=1; RTG_PRIVATE=1 ;;
         *) sed -n '3,8p' "$0" >&2; exit 2 ;;
     esac
 done
@@ -182,6 +184,10 @@ fi
 # shape of the reported defect: a 1368-wide screen in a 1600-wide bitmap.
 WB_W=640
 WB_H=256
+# -V: rtgbars opens a PRIVATE screen, as a game or a GL library does, so the
+# run checks the console's read of a screen no LockPubScreen() can lock.
+RTG_PRIVATE_ARGS=""
+[ "$RTG_PRIVATE" = 1 ] && RTG_PRIVATE_ARGS="ffffffff 1"
 RTG_SW=$RTG_W
 RTG_SH=$RTG_H
 if [ "$SCREEN_W" != 0 ]; then
@@ -552,7 +558,7 @@ EOF
     if [ "$PATTERN" = 1 ]; then
         cat >> "$HD/S/Startup-Sequence" <<EOF
 C:rtgmodes >DH0:rtglist.txt
-Run >NIL: <NIL: C:rtgbars $db_depth $RTG_SW $RTG_SH
+Run >NIL: <NIL: C:rtgbars $db_depth $RTG_SW $RTG_SH $RTG_PRIVATE_ARGS
 C:Wait 5
 EOF
     fi
