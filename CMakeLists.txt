@@ -187,6 +187,47 @@ if(CMAKE_CROSSCOMPILING AND AMINETXDUO_LTO)
     add_link_options(-flto)
 endif()
 
+# ---------------------------------------------------------------------------
+# Profile-guided optimisation (opt-in).
+#
+# GENERATE builds an instrumented image: every object counts its arcs
+# (-fprofile-arcs) and lists its gcov_info in the gcov_info section.
+# bsdsocket.library writes the counts as .gcda files when the stack shuts
+# down (src/bsdsocket/pgo_dump.c), into AMINETXDUO_PGO_OUT.  USE builds with
+# the .gcda files in AMINETXDUO_PGO_DIR.  The object paths below the build
+# directory name the files, so GENERATE and USE need the same build layout,
+# not the same build directory.  Arc counters only: -fprofile-generate's value
+# profilers call calloc(), which the library cannot.
+# ---------------------------------------------------------------------------
+set(AMINETXDUO_PGO "OFF" CACHE STRING
+    "Profile-guided optimisation: OFF, GENERATE or USE")
+set_property(CACHE AMINETXDUO_PGO PROPERTY STRINGS OFF GENERATE USE)
+set(AMINETXDUO_PGO_DIR "${CMAKE_SOURCE_DIR}/pgo/bsdsocket" CACHE PATH
+    "The .gcda files an AMINETXDUO_PGO=USE build reads")
+set(AMINETXDUO_PGO_OUT "RAM:anxpgo" CACHE STRING
+    "The AmigaOS directory an AMINETXDUO_PGO=GENERATE build writes to")
+if(NOT AMINETXDUO_PGO MATCHES "^(OFF|GENERATE|USE)$")
+    message(FATAL_ERROR "AMINETXDUO_PGO=${AMINETXDUO_PGO} is not OFF, GENERATE or USE.")
+endif()
+if(AMINETXDUO_PGO STREQUAL "GENERATE")
+    add_compile_options(-fprofile-arcs -fprofile-info-section=gcov_info
+                        -fprofile-update=single)
+    add_link_options(-fprofile-arcs)
+    add_compile_definitions(AMINETXDUO_PGO_GENERATE
+        "AMINETXDUO_PGO_PREFIX=\"${CMAKE_BINARY_DIR}/\""
+        "AMINETXDUO_PGO_OUT=\"${AMINETXDUO_PGO_OUT}\"")
+elseif(AMINETXDUO_PGO STREQUAL "USE")
+    if(NOT IS_DIRECTORY "${AMINETXDUO_PGO_DIR}")
+        message(FATAL_ERROR "AMINETXDUO_PGO_DIR=${AMINETXDUO_PGO_DIR} is not a directory.")
+    endif()
+    # A function changed since the profile run is built without its profile.
+    set(_pgo_use "-fprofile-use=${AMINETXDUO_PGO_DIR}"
+                 "-fprofile-prefix-path=${CMAKE_BINARY_DIR}"
+                 -Wno-error=coverage-mismatch)
+    add_compile_options(${_pgo_use})
+    add_link_options(${_pgo_use})
+endif()
+
 # No CMAKE_BUILD_TYPE means no -O at all, and that is a 45% throughput cliff.
 #
 # CMake adds nothing to CMAKE_C_FLAGS when the build type is empty, so a

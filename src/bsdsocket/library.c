@@ -956,7 +956,12 @@ static LONG bsd_netstack_shutdown_owned(struct AmiSocketBase *master)
        Nothing is owed here: the reopen's own reference and its close retry. */
     status = netstack_shutdown();
     if (status == AMI_NET_OK)
+    {
         bsd_orphans_reclaim();
+#ifdef AMINETXDUO_PGO_GENERATE
+        bsd_pgo_dump();
+#endif
+    }
     return status;
 }
 
