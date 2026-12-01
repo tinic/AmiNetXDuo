@@ -32,11 +32,26 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <string.h>
-#include <gcov.h>
 
 #ifndef AMINETXDUO_PGO_OUT
 #define AMINETXDUO_PGO_OUT "RAM:anxpgo"
 #endif
+
+/* libgcov is built for the stack calling convention and this tree for
+   -mregparm=3, so the call into __gcov_info_to_gcda() and its three calls
+   back are all __stkparm__.  The declaration is ours, not <gcov.h>'s, which
+   says nothing about the convention.  Without it the arguments arrive in
+   registers that libgcov does not read, and the first entry crashes the
+   task that shuts the stack down. */
+#define PGO_STK __attribute__((__stkparm__))
+
+struct gcov_info;
+typedef void  (*PgoFilenameFn)(const char *name, void *arg) PGO_STK;
+typedef void  (*PgoDumpFn)(const void *data, unsigned length, void *arg) PGO_STK;
+typedef void *(*PgoAllocateFn)(unsigned length, void *arg) PGO_STK;
+void __gcov_info_to_gcda(const struct gcov_info *info, PgoFilenameFn filename,
+                         PgoDumpFn dump, PgoAllocateFn allocate,
+                         void *arg) PGO_STK;
 
 extern const struct gcov_info *const __start_gcov_info[];
 extern const struct gcov_info *const __stop_gcov_info[];
@@ -47,7 +62,7 @@ extern const struct gcov_info *const __stop_gcov_info[];
    whole file driver: stdio, atexit() and exit().  This dump writes each file
    anew and never merges, so it is never called; this definition keeps
    _gcov.o out of the library. */
-long long __gcov_read_counter(void);  /* gcov_type */
+long long __gcov_read_counter(void) PGO_STK;  /* gcov_type */
 long long __gcov_read_counter(void)
 {
     return 0;
@@ -56,7 +71,7 @@ long long __gcov_read_counter(void)
 /* __gcov_info_to_gcda() calls abort() on a gcov_info it cannot read.  libc's
    abort() ends in exit() and _exit(), which a library without C startup does
    not have; this one stops the calling task. */
-void abort(void) __attribute__((noreturn));
+void abort(void) __attribute__((noreturn)) PGO_STK;
 void abort(void)
 {
     AMI_WARN("bsdsocket: PGO dump aborted");
@@ -72,6 +87,7 @@ typedef struct PgoDump
     ULONG pd_Failed;
 } PgoDump;
 
+static void pgo_filename(const char *name, void *arg) PGO_STK;
 static void pgo_filename(const char *name, void *arg)
 {
     static const char prefix[] = AMINETXDUO_PGO_PREFIX;
@@ -99,6 +115,7 @@ static void pgo_filename(const char *name, void *arg)
         pd->pd_Failed++;
 }
 
+static void pgo_write(const void *data, unsigned length, void *arg) PGO_STK;
 static void pgo_write(const void *data, unsigned length, void *arg)
 {
     PgoDump *pd = (PgoDump *)arg;
@@ -108,6 +125,7 @@ static void pgo_write(const void *data, unsigned length, void *arg)
 }
 
 /* Used only for value-profile counters, which this build does not have. */
+static void *pgo_allocate(unsigned length, void *arg) PGO_STK;
 static void *pgo_allocate(unsigned length, void *arg)
 {
     (void)arg;
