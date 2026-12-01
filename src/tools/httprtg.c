@@ -466,6 +466,9 @@ static LONG            rtg_native_cgx = -1;
 static UBYTE           rtg_on_board;    /* P96BMA_ISONBOARD / ISLINEARMEM     */
 static UBYTE           rtg_on_board_known;
 static int             rtg_route = -1;
+/* The bitmap a private screen was last read from, which the readback word then
+   describes instead of the probed routes; NULL when none was. */
+static struct BitMap  *rtg_priv_bm;
 static ULONG           rtg_kbs[RTG_N_ROUTE];   /* 0 = the route was not there */
 /* Routes that answered, and answered with something that was not the screen.
    One bit each, kept rather than folded into rtg_kbs, because the rate is the
@@ -1147,6 +1150,7 @@ BOOL http_rtg_attach(struct BitMap *bm, struct RastPort *rp,
 
 VOID http_rtg_detach(VOID)
 {
+    rtg_priv_bm = NULL;
     rtg_off_free();
     rtg_rp = NULL;
     rtg_bm = NULL;
@@ -1206,6 +1210,87 @@ BOOL http_rtg_read(struct BitMap *bm, struct RastPort *rp, UBYTE *dst,
     }
 
     return TRUE;
+}
+
+/* ---------------------------------------------------- a private screen --- */
+
+/*
+ * A screen nobody can LockPubScreen(): a game's or a GL library's own screen.
+ * The caller holds LockIBase(), which CloseScreen() needs to unlink the screen
+ * before freeing its bitmap, so the bitmap cannot go away during this call.
+ * No routine here takes a lock: p96LockBitMap() and ReadPixelArray() can wait
+ * on the board, and waiting under LockIBase() stops Intuition.  What is read
+ * is p96GetBitMapAttr(), which looks the answers up in the bitmap.
+ *
+ * P96BMA_MEMORY is documented as valid while the bitmap is locked, because
+ * Picasso96 can move a bitmap between the board and system RAM.  The screen in
+ * front is the one the board displays, so it is on the board and stays there
+ * for as long as it is in front, which LockIBase() also holds.  A bitmap that
+ * is not on the board, or that answers no address, is refused.
+ */
+BOOL http_rtg_read_private(struct BitMap *bm, UBYTE *dst, ULONG stride,
+                           UWORD width, UWORD height, UBYTE bpp,
+                           UWORD y0, UWORD rows, BOOL *first)
+{
+    RtgSrcFmt    fmt = { 0, 0, 0, 0, 0, 0 };
+    const UBYTE *src;
+    ULONG        bpr;
+    UWORD        end;
+    UWORD        y;
+
+    if (RtgP96Base == NULL || bm == NULL || dst == NULL || y0 >= height)
+        return FALSE;
+    if (rtg_p96_attr(bm, P96BMA_ISP96) == 0UL ||
+        rtg_p96_attr(bm, P96BMA_ISONBOARD) == 0UL)
+        return FALSE;
+
+    src = (const UBYTE *)rtg_p96_attr(bm, P96BMA_MEMORY);
+    bpr = rtg_p96_attr(bm, P96BMA_BYTESPERROW);
+    if (src == NULL ||
+        !rtg_fmt_p96(rtg_p96_attr(bm, P96BMA_RGBFORMAT), &fmt) ||
+        (fmt.step == 1) != (bpp == 1) ||
+        bpr < (ULONG)width * (ULONG)fmt.step)
+        return FALSE;
+
+    /* What the readback word reports, once a bitmap: there is no probe on this
+       path, so the depth and format are the card's own answers. */
+    if (first != NULL)
+        *first = (BOOL)(bm != rtg_priv_bm);
+    if (bm != rtg_priv_bm)
+    {
+        rtg_priv_bm        = bm;
+        rtg_depth          = (UWORD)rtg_p96_attr(bm, P96BMA_DEPTH);
+        rtg_native_p96     = (LONG)rtg_p96_attr(bm, P96BMA_RGBFORMAT);
+        rtg_native_cgx     = -1;
+        rtg_on_board       = 1;
+        rtg_on_board_known = 1;
+    }
+
+    end = (UWORD)(y0 + rows);
+    if (end > height || end < y0)
+        end = height;
+
+    src += (ULONG)y0 * bpr;
+    dst += (ULONG)y0 * stride;
+    for (y = y0; y < end; y++)
+    {
+        if (bpp == 1)
+            memcpy(dst, src, (size_t)width);
+        else
+            rtg_cvt_row(dst, src, width, &fmt);
+        dst += stride;
+        src += bpr;
+    }
+
+    return TRUE;
+}
+
+/* Picasso96 alone, by attribute: a bitmap of a private screen is described
+   under LockIBase(), where no lock may be taken. */
+BOOL http_rtg_owns_p96(struct BitMap *bm)
+{
+    return (BOOL)(bm != NULL && RtgP96Base != NULL &&
+                  rtg_p96_attr(bm, P96BMA_ISP96) != 0UL);
 }
 
 /* ------------------------------------------------------------ the report -- */
@@ -1297,6 +1382,7 @@ ULONG http_rtg_word(char *out, ULONG cap)
 
     at = rtg_put(out, cap, at, " best=");
     at = rtg_put(out, cap, at,
+                 (rtg_priv_bm != NULL) ? "p96m" :
                  (rtg_route >= 0) ? rtg_route_name[rtg_route] : "none");
 
     /* KB/s per route, and only the ones that answered. See httprtg.h. */

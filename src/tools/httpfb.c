@@ -674,8 +674,12 @@ static int fb_geometry_of(struct BitMap *bm, struct ViewPort *vp,
 
     /* The card is asked before BMF_STANDARD is read, because a Picasso96 or
        CyberGraphX bitmap can carry that flag too.  `may_ask_rtg` is FALSE on
-       the pass under LockIBase(): those calls must not be made there. */
-    if (may_ask_rtg && http_rtg_owns(bm))
+       the pass under LockIBase(), a screen that is not public: no call that
+       takes a lock may be made there.  Picasso96 still answers by attribute,
+       which takes none, so a private Picasso96 screen is described and then
+       read by http_rtg_read_private(). */
+    if ((may_ask_rtg && http_rtg_owns(bm)) ||
+        (!may_ask_rtg && http_rtg_owns_p96(bm)))
     {
         HttpRtgScreen rs;
         const char   *why = NULL;
@@ -1514,12 +1518,41 @@ static int fb_grab_frame(const FbGeometry *want, FbGeometry *now,
         if (rc == FB_GRAB_OK && !*palette_moved && fb_offload)
             goto skip_readback;
 
-        /* A card's screen is read only while a real lock is held: the fetch is
-           a library call against the RastPort, and handing a driver one whose
-           screen has just closed costs more than a bad frame. */
+        /* A card's screen with no public lock: a game's or a GL library's
+           own screen.  The fetch routes below are library calls against the
+           RastPort, which must not run under LockIBase(), so this one reads
+           the board's memory by attribute instead, under the LockIBase() that
+           keeps CloseScreen() out (http_rtg_read_private()).  One band at a
+           time and never the whole frame, because Intuition waits for as
+           long as the lock is held. */
         if (rc == FB_GRAB_OK && !*palette_moved &&
             RFB_FMT_IS_CHUNKY(want->format) && !pub)
-            rc = FB_GRAB_UNREADABLE;
+        {
+            ULONG top = (ULONG)ty0 * (ULONG)HTTP_FB_TILE_H;
+            ULONG bot = (ULONG)ty1 * (ULONG)HTTP_FB_TILE_H;
+
+            if (ty0 == 0)
+                fb_stage_whole = 0;
+            if (bot > (ULONG)want->height)
+                bot = (ULONG)want->height;
+
+            BOOL first = FALSE;
+
+            if (bot <= top ||
+                !http_rtg_read_private(sc->RastPort.BitMap, fb_stage,
+                                       want->row_stride, want->width,
+                                       want->height,
+                                       (UBYTE)(want->format == RFB_FMT_CLUT8
+                                               ? 1 : 2),
+                                       (UWORD)top, (UWORD)(bot - top),
+                                       &first))
+                rc = FB_GRAB_UNREADABLE;
+            else
+                planes[0] = fb_stage;
+            if (first)
+                fb_want_rtg = 1;
+            goto skip_readback;
+        }
 
         /* Equal wire geometry does not make two RTG bitmaps interchangeable:
            the readback route and the snapshot offscreen belong to the bitmap

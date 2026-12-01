@@ -156,7 +156,7 @@ int main(VOID)
     const char      *args = (const char *)GetArgStr();
     struct Screen   *sc;
     struct RastPort *rp;
-    ULONG depth, width, height, id, i;
+    ULONG depth, width, height, id, priv, i;
     ULONG got_depth, p96fmt, cgxfmt;
     ULONG a[8];
     int   blink = 0;
@@ -170,9 +170,12 @@ int main(VOID)
     width  = arg_word(&args, 640UL, 0);
     height = arg_word(&args, 480UL, 0);
     id     = arg_word(&args, (ULONG)INVALID_ID, 1);
+    /* 1: a private screen, as a game or a GL library opens one, which no
+       LockPubScreen() can lock.  The console reads it another way. */
+    priv   = arg_word(&args, 0UL, 0);
 
-    a[0] = depth; a[1] = width; a[2] = height; a[3] = id;
-    rtg_say("args=%ld %ld %ld %08lx\n", a);
+    a[0] = depth; a[1] = width; a[2] = height; a[3] = id; a[4] = priv;
+    rtg_say("args=%ld %ld %ld %08lx private=%ld\n", a);
 
     GfxBase = (struct GfxBase *)
         OpenLibrary((CONST_STRPTR)"graphics.library", 39);
@@ -222,8 +225,8 @@ int main(VOID)
                         SA_Width,     width,
                         SA_Height,    height,
                         SA_Depth,     depth,
-                        SA_Type,      PUBLICSCREEN,
-                        SA_PubName,   (ULONG)"RTGBARS",
+                        SA_Type,      priv ? CUSTOMSCREEN : PUBLICSCREEN,
+                        priv ? TAG_IGNORE : SA_PubName, (ULONG)"RTGBARS",
                         SA_Title,     (ULONG)"AmiNetXDuo RTG colour bars",
                         SA_Quiet,     TRUE,
                         TAG_DONE);
@@ -308,7 +311,8 @@ int main(VOID)
         rtg_out_fh = (BPTR)0;
     }
 
-    PubScreenStatus(sc, 0);
+    if (!priv)
+        PubScreenStatus(sc, 0);
     ScreenToFront(sc);
 
     for (;;)
@@ -322,7 +326,8 @@ int main(VOID)
         RectFill(rp, 8, (WORD)(sc->Height - 40), 39, (WORD)(sc->Height - 9));
     }
 
-    PubScreenStatus(sc, PSNF_PRIVATE);
+    if (!priv)
+        PubScreenStatus(sc, PSNF_PRIVATE);
     CloseScreen(sc);
     if (CyberGfxBase != NULL)
         CloseLibrary(CyberGfxBase);
