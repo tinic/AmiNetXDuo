@@ -221,8 +221,15 @@ elseif(AMINETXDUO_PGO STREQUAL "USE")
         message(FATAL_ERROR "AMINETXDUO_PGO_DIR=${AMINETXDUO_PGO_DIR} is not a directory.")
     endif()
     # A function changed since the profile run is built without its profile.
+    # -fprofile-partial-training: the training run is a few transfers, not
+    # every path of the stack, and without it a function the run never
+    # entered is optimised for size.  -fprofile-correction: the counters are
+    # -fprofile-update=single in a library that many tasks enter, so a count
+    # can be a little off its neighbours, and gcc smooths that instead of
+    # warning about each one.
     set(_pgo_use "-fprofile-use=${AMINETXDUO_PGO_DIR}"
                  "-fprofile-prefix-path=${CMAKE_BINARY_DIR}"
+                 -fprofile-partial-training -fprofile-correction
                  -Wno-error=coverage-mismatch)
     add_compile_options(${_pgo_use})
     add_link_options(${_pgo_use})

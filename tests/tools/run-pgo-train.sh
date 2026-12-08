@@ -185,11 +185,13 @@ stop_peers
 # ----------------------------------------------------------------- collect ---
 
 http_gets=$(grep -c '"GET /blob' "$PEERLOG/http.err" 2>/dev/null || true)
+# The files as the library wrote them have no object summary, and gcc reads
+# such a file without a word and uses none of its counts; tools/pgo-summary.py
+# adds it.  OUT gets the files gcc can use.
 rm -rf "$OUT"
-mkdir -p "$OUT"
 n=0
-if [ -d "$HD/anxpgo" ]; then
-    cp "$HD"/anxpgo/*.gcda "$OUT"/ 2>/dev/null || true
+if [ -d "$HD/anxpgo" ] && ls "$HD"/anxpgo/*.gcda >/dev/null 2>&1; then
+    python3 "$ROOT/tools/pgo-summary.py" "$HD/anxpgo" "$OUT"
     n=$(find "$OUT" -name '*.gcda' | wc -l | tr -d ' ')
 fi
 printf 'run_rc=%s http_gets=%s rounds=%s kbytes=%s gcda=%s out=%s\n' \
