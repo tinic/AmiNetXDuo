@@ -3424,6 +3424,7 @@ stage_console() {
 "ocs|-C ham6 -C ehb -m A600|HAM6 and EHB on OCS, on a 68000" \
 "ocs-unaligned|-C ham6 -C ehb -m A600 -S 312x202|the same two on OCS at 312x202" \
 "rtg-unaligned|-P -d 8 -m A1200 -S 633x475 -s 20|a 633-column card screen in a 636-byte row, which is the reported defect's own shape" \
+"rtg-private|-V -d 16 -d 32 -m A1200|a card screen that is not public, as a game or a GL library opens one, which no LockPubScreen() can lock" \
     ; do
         cname="${entry%%|*}";  rest="${entry#*|}"
         cargs="${rest%%|*}"

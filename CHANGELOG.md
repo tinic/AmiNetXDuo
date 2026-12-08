@@ -7,6 +7,9 @@ are history.
 
 ## Unreleased
 
+- The web console shows full-screen games and 3D programs on a graphics
+  card, for example Unreal with ogles2.library on a PiStorm.
+
 - The update check tells the mirror the installed version and the kind of
   stack, so the mirror can count which versions are in use. fetch sends
   its version instead of 1.0.
