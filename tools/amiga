@@ -6,7 +6,9 @@ prints it and exits with the command's own RC, like `ssh host cmd`, but each
 command is its own process with NIL: for input and a timeout, so nothing can
 wedge the next one, and there is no session or handshake to wait for.
 Screenshots, keys and clicks, tasks, signals, files and a clean reboot are in
-the same tool.  Measured on the lab machines: see the httpd document.
+the same tool.  `Version bsdsocket.library`, median of 20: 57 ms on the
+A1200 (PiStorm32) against 401 ms over ssh; 97 ms on the A3000 (68060)
+against 2.1 s through /shell.
 
     amiga [-H host[:port]] <command> ...
 

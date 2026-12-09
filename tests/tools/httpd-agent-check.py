@@ -161,7 +161,7 @@ def discovery():
     check("api_json", r.status == 200 and len(api["endpoints"]) > 10)
     r, _ = req("OPTIONS", "/api")
     check("options_api", r.status == 200 and "GET" in (r.getheader("Allow") or ""))
-    r, data = req("GET", "/no-such-file-here")
+    r, data = req("GET", "/DH0/no-such-file-here")
     check("404_names_api", r.status == 404 and b"/api" in data)
     return api
 

@@ -16,7 +16,16 @@ Use `tools/amiga` (Python 3, standard library only) instead of ssh:
 - Each command is its own process with `NIL:` input and a timeout. An
   interactive command cannot hold the next command or a session.
 - Screenshots, keys, clicks, tasks, signals, files and a flushed reboot use
-  the same tool. Measured speed: see "Speed" below.
+  the same tool.
+- It is faster. `Version bsdsocket.library`, 20 times from a Linux host on
+  the same LAN, median and worst in ms:
+
+  | Method | A1200, PiStorm32 + Emu68 | A3000, 68060 + ZZ9000 |
+  |---|---|---|
+  | ssh (bebbosshd), `ssh host cmd` | 401 / 417 | no ssh server |
+  | `/shell` through `tests/tools/hwshell.py` | not measured | 2076 / 2079 |
+  | `tools/amiga run` | 57 / 63 | 97 / 107 |
+  | `curl` to `POST /run` | 23 / 26 | 61 / 64 |
 
 ```sh
 export AMIGA_HOST=192.168.1.219          # host[:port], default port 80

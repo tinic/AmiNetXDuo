@@ -7336,6 +7336,11 @@ static VOID httpd_serve(LONG lsock)
            says a packet is on the port now. */
         http_term_service_all();
 
+        /* And a job that ended: its runner's CTRL_E may be what woke the
+           loop, and the connection waiting on it is answered this pass,
+           not a tick later. */
+        http_job_poll();
+
         /* And whatever the log could not say while a button was down. */
         httpd_log_resume();
 
