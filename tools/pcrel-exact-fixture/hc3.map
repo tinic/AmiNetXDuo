@@ -1,0 +1,14 @@
+Trimmed from the hc3 link map: only hc3.obj's input sections are kept, so the
+check runs without the toolchain's crt0.o and libc.a.  unused_hot is in its own
+section, .text.hot, nothing calls it, and --gc-sections dropped it.
+
+Discarded input sections
+
+ .bss           0x00000000        0x4 hc3.obj
+ .text.hot      0x00000000        0xc hc3.obj
+
+Linker script and memory map
+
+.text           0x00000000     0x12f8
+ .text          0x00000304       0x2c hc3.obj
+                0x0000032e                main

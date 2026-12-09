@@ -21,6 +21,7 @@
 #include "c68k_p256.h"
 #endif
 #include "aminetxduo/compat.h"   /* ami_rt_cpu_select() */
+#include "aminetxduo/pgo.h"
 
 /* Included explicitly, not transitively.  NDK 3.2 reaches <exec/resident.h>
    through another header and NDK 3.9 does not, so an omission builds here and
@@ -165,6 +166,10 @@ APTR tls_lib_close(register struct TLSLibBase *TLSBase __asm("a6"))
 
     if (TLSBase->tb_Lib.lib_OpenCnt == 0)
     {
+        /* The last opener is leaving and is a process: the one point where
+           an AMINETXDUO_PGO=GENERATE build can write its profile. */
+        AMI_PGO_DUMP();
+
         /* Nothing to release: the trust-store index belongs to a connection,
            and TLSClose() freed it. */
         if ((TLSBase->tb_Lib.lib_Flags & LIBF_DELEXP) != 0)

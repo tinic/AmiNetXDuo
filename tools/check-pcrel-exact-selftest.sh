@@ -7,6 +7,7 @@
 #
 # hc2-neg is hc2 with the bra.l to helper moved 14 bytes short, onto pad0:
 # it still lands on a function entry, which the old heuristic accepted.
+# hc3.c has a function in a section the link drops (see the hc3 cases).
 # Prints check_pcrel_exact_selftest=PASS|FAIL cases=N failures=M; exit 0/1.
 # SPDX-License-Identifier: MIT
 
@@ -58,6 +59,15 @@ expect byte-changed 1 "$work/hc2-byte" "$fx/hc2.map" "$fx" \
 # The object the map names is not there: a refusal, never a pass.
 expect object-missing 2 "$fx/hc2" "$fx/hc2.map" "$work" \
     '^pcrel_unscanned=hc2.obj reason=no_object'
+
+# hc3: a hunk --gc-sections dropped, with a cross-section bra.l in it.  It is
+# not in the image, so it is not checked.  The same hunk with no line under
+# "Discarded input sections" is still refused.
+expect discarded 0 "$fx/hc3" "$fx/hc3.map" "$fx" \
+    '^pcrel_exact=PASS .* unscanned=0'
+grep -v '^ \.text\.hot ' "$fx/hc3.map" > "$work/hc3-kept.map"
+expect discarded-unlisted 2 "$fx/hc3" "$work/hc3-kept.map" "$fx" \
+    '^pcrel_unscanned=hc3.obj hunk=2 reason=not_in_map'
 
 if [ "$failures" -eq 0 ]; then
     echo "check_pcrel_exact_selftest=PASS cases=$cases failures=0"

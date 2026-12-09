@@ -121,6 +121,7 @@ if(AMINETXDUO_BSDSOCKET_LINK)
     # references the romtag, it is found by Exec scanning the loaded segment.
     add_executable(bsdsocket_library ${BSDSOCKET_SOURCES}
         application_memory.c)
+
     set_target_properties(bsdsocket_library PROPERTIES
         OUTPUT_NAME "bsdsocket.library")
 
@@ -181,6 +182,8 @@ if(AMINETXDUO_BSDSOCKET_LINK)
     target_link_options(bsdsocket_library PRIVATE -nostartfiles
         -Wl,--gc-sections
         "-Wl,-Map=$<TARGET_FILE_DIR:bsdsocket_library>/bsdsocket.library.map")
+    # After the line above, so that its --no-gc-sections wins.
+    aminetxduo_pgo_image(bsdsocket_library bsdsocket)
 
     # 39,948 bytes, 11% of the library, and nothing on the Amiga reads them:
     # profreport.py --lib works from the map above and the objects, not from

@@ -40,6 +40,10 @@ on:
         description: "Run the complete shipped CLI crash matrix (long-running)"
         type: boolean
         default: false
+      run_pgo_train:
+        description: "Train the fat profile in Amiberry and upload it (pgo/README.md)"
+        type: boolean
+        default: false
   schedule:
     # Nightly.
     - cron: "17 4 * * *"
@@ -56,7 +60,8 @@ on:
 concurrency:
   # A long on-demand CLI matrix must not be cancelled by the next nightly
   # Kickstart run on main. Repeated CLI dispatches still replace each other.
-  group: emulator-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.run_cli_crashes && 'cli' || 'regular' }}
+  # A training run has its own group for the same reason.
+  group: emulator-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && (inputs.run_cli_crashes && 'cli' || inputs.run_pgo_train && 'pgo') || 'regular' }}
   cancel-in-progress: true
 
 jobs:
@@ -1068,6 +1073,69 @@ jobs:
   # A workflow_dispatch that did not ask for the tier is the one case where not
   # running is the intended outcome, and it is the only one excused.
   # ------------------------------------------------------------------------
+  # THE FAT PROFILE, TRAINED WITHOUT A REAL MACHINE.  pgo/fat/ is an input of
+  # every fat build, and it goes stale as the source moves on: the build's
+  # pgo_check target says when, and how many functions lost their counts.
+  # This job is the retraining: tests/tools/run-pgo-train-all.sh builds the
+  # instrumented images, runs the legs in Amiberry and writes pgo/fat/; then
+  # the fat flavour is built with that profile, so pgo_check has passed on
+  # what is uploaded.  It commits nothing and opens nothing.  Download the
+  # pgo-fat artifact into pgo/fat/ and open a pull request with it.
+  pgo-train:
+    name: Train the fat profile (self-hosted)
+    if: >
+      vars.AMINETXDUO_KICKSTART_RUNNER != '' &&
+      github.event_name == 'workflow_dispatch' && inputs.run_pgo_train
+    runs-on: ${{ vars.AMINETXDUO_KICKSTART_RUNNER }}
+    timeout-minutes: 60
+    env: *lab-env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Stop what an earlier run left running
+        run: tools/ci-reap.py
+
+      - name: Lab environment
+        run: tools/ci-lab-env.sh
+
+      - name: Toolchain
+        run: tools/fetch-toolchain.sh
+
+      - name: Check the ROM is really there
+        run: |
+          if [ ! -f "$AMINETXDUO_KICKSTART" ]; then
+            echo "::error::AMINETXDUO_KICKSTART is set to '$AMINETXDUO_KICKSTART'," \
+                 "which does not exist on this runner."
+            exit 1
+          fi
+
+      - name: Train
+        run: tests/tools/run-pgo-train-all.sh -p fat
+
+      - name: Build the fat flavour with the new profile
+        run: |
+          cmake --preset fat -B build/pgo-check
+          cmake --build build/pgo-check --parallel "$(nproc)" --target release_payload
+
+      - name: Upload the profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgo-fat
+          path: |
+            pgo/fat/profile.pgo
+            pgo/fat/profile.txt
+          if-no-files-found: error
+
+      - name: Upload the training logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgo-fat-logs
+          path: build/pgo-train-fat*
+          if-no-files-found: ignore
+
   gate:
     name: tier report
     runs-on: ubuntu-latest

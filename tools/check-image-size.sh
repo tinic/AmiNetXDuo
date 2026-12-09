@@ -331,12 +331,19 @@ BUDGETS=(
     # First budgeted with the fat drawer (-O2 -m68020-60): bsdsocket 475,648,
     # tls 236,180 (crypto68k takes every variant, as `any` does), anxnet
     # 70,476, anxgenet 35,996, anxwifipi 68,612, usergroup 14,124.
-    "fat:src/bsdsocket/bsdsocket.library:504000"
+    # Built with the profile in pgo/fat (AMINETXDUO_PGO=USE), 2026-12-09:
+    # bsdsocket 481,448 -> 589,708, tls 228,360 -> 262,688, anxnet
+    # 67,816 -> 69,256, anxgenet 37,852 -> 52,124.  The profile inlines and
+    # unrolls what the training ran; anxgenet has no emulated card and no
+    # counts, and gets the passes -fprofile-use turns on.  Size is not what
+    # the fat drawer is judged on (PiStorm, 68020 and up); the numbers are
+    # in the CHANGELOG.
+    "fat:src/bsdsocket/bsdsocket.library:620000"
     "fat:src/netdev/anxnet.device:74000"
-    "fat:src/netdev/anxgenet.device:38000"
+    "fat:src/netdev/anxgenet.device:55000"
     "fat:src/wifipi/anxwifipi.device:71000"
     "fat:src/usergroup/usergroup.library:15360"
-    "fat:src/tlslib/tls.library:244000"
+    "fat:src/tlslib/tls.library:276000"
     # UpdateAmiNetXDuo in C/fat: 38,288 with CHECK and one key, 2026-11-18;
     # 63,900 with INSTALL the same day; 78,664 with BOOT and CONFIRM.
     # 69,168 without a key with the startup requester (#497 PR 7).

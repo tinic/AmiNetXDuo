@@ -187,6 +187,151 @@ if(CMAKE_CROSSCOMPILING AND AMINETXDUO_LTO)
     add_link_options(-flto)
 endif()
 
+# ---------------------------------------------------------------------------
+# Profile-guided optimisation.  pgo/README.md says what the profile is and how
+# it is made.
+#
+#   OFF       the default, and every flavour but fat.  None of this is built.
+#   GENERATE  instrumented images: every object counts its arcs
+#             (-fprofile-arcs) and lists its gcov_info in the gcov_info
+#             section.  The images that aminetxduo_pgo_image() names --
+#             bsdsocket.library, tls.library and the SANA-II devices -- write
+#             their counts to AMINETXDUO_PGO_OUT/<image>.pgo
+#             (src/common/ami_pgo_dump.c): the stack when it shuts down,
+#             tls.library and a device when their last opener closes.
+#             tests/tools/run-pgo-train-all.sh runs such a build in Amiberry
+#             and writes the profile directory.  Arc counters only:
+#             -fprofile-generate's value profilers call calloc(), which the
+#             images cannot.
+#   USE       build with the profile in AMINETXDUO_PGO_DIR, pgo/<flavour> by
+#             default: profile.pgo, the counts, and profile.txt, what they
+#             were trained with.  Configure turns profile.pgo into the .gcda
+#             files gcc reads, in <build>/pgo-gcda.  The pgo_check target,
+#             part of every build, fails the build when the profile was not
+#             applied, is out of date, or comes from another compiler
+#             (tools/check-pgo.py).
+#
+# The object paths below the build directory name the .gcda files, so
+# GENERATE and USE need the same build layout, not the same build directory.
+# ---------------------------------------------------------------------------
+set(AMINETXDUO_PGO "OFF" CACHE STRING
+    "Profile-guided optimisation: OFF, GENERATE or USE")
+set_property(CACHE AMINETXDUO_PGO PROPERTY STRINGS OFF GENERATE USE)
+set(AMINETXDUO_PGO_DIR "" CACHE PATH
+    "The profile an AMINETXDUO_PGO=USE build reads; empty is pgo/<AMINETXDUO_PROFILE>")
+set(AMINETXDUO_PGO_OUT "RAM:anxpgo" CACHE STRING
+    "The AmigaOS directory the images of an AMINETXDUO_PGO=GENERATE build write to")
+if(NOT AMINETXDUO_PGO MATCHES "^(OFF|GENERATE|USE)$")
+    message(FATAL_ERROR "AMINETXDUO_PGO=${AMINETXDUO_PGO} is not OFF, GENERATE or USE.")
+endif()
+if(AMINETXDUO_PGO STREQUAL "GENERATE")
+    # -ftest-coverage: the .gcno notes beside each object, where the training
+    # reads each function's source file and line (tools/pgo-summary.py,
+    # PATHS).  Notes only; the code is the same.
+    add_compile_options(-fprofile-arcs -fprofile-info-section=gcov_info
+                        -fprofile-update=single -ftest-coverage)
+    add_link_options(-fprofile-arcs)
+    add_compile_definitions(AMINETXDUO_PGO_GENERATE
+        "AMINETXDUO_PGO_PREFIX=\"${CMAKE_BINARY_DIR}/\""
+        "AMINETXDUO_PGO_OUT=\"${AMINETXDUO_PGO_OUT}\"")
+elseif(AMINETXDUO_PGO STREQUAL "USE")
+    set(_pgo_dir "${AMINETXDUO_PGO_DIR}")
+    if(_pgo_dir STREQUAL "")
+        if(DEFINED AMINETXDUO_PROFILE)
+            set(_pgo_dir "${CMAKE_SOURCE_DIR}/pgo/${AMINETXDUO_PROFILE}")
+        else()
+            set(_pgo_dir "${CMAKE_SOURCE_DIR}/pgo/default")
+        endif()
+    endif()
+    if(NOT EXISTS "${_pgo_dir}/profile.pgo" OR NOT EXISTS "${_pgo_dir}/profile.txt")
+        message(FATAL_ERROR "AMINETXDUO_PGO=USE: ${_pgo_dir} has no profile.pgo "
+            "and profile.txt.  pgo/README.md says how to make them.")
+    endif()
+    set(AMINETXDUO_PGO_USE_DIR "${_pgo_dir}")
+    set(AMINETXDUO_PGO_GCDA "${CMAKE_BINARY_DIR}/pgo-gcda")
+    # Again at every configure, and a new profile.pgo configures again.
+    file(REMOVE_RECURSE "${AMINETXDUO_PGO_GCDA}")
+    find_program(AMINETXDUO_PGO_PYTHON3 NAMES python3 REQUIRED)
+    # gcc names a static function by its source path, so the profile is
+    # moved to this checkout's directories: S the source, B the build, T the
+    # toolchain (the directory above the compiler's bin/).
+    get_filename_component(_pgo_tc "${CMAKE_C_COMPILER}" DIRECTORY)
+    get_filename_component(_pgo_tc "${_pgo_tc}" DIRECTORY)
+    execute_process(
+        COMMAND "${AMINETXDUO_PGO_PYTHON3}" "${CMAKE_SOURCE_DIR}/tools/pgo-summary.py"
+                --root "S=${CMAKE_SOURCE_DIR}" --root "B=${CMAKE_BINARY_DIR}"
+                --root "T=${_pgo_tc}"
+                "${_pgo_dir}/profile.pgo" "${AMINETXDUO_PGO_GCDA}"
+        OUTPUT_VARIABLE _pgo_out ERROR_VARIABLE _pgo_err
+        RESULT_VARIABLE _pgo_rc)
+    if(NOT _pgo_rc EQUAL 0)
+        message(FATAL_ERROR "tools/pgo-summary.py ${_pgo_dir}/profile.pgo: ${_pgo_err}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_pgo_dir}/profile.pgo" "${_pgo_dir}/profile.txt")
+    # -fprofile-partial-training: the training run is a few transfers, not
+    # every path of the stack.  Without it a function the run never entered
+    # is optimised for size; with it, it is built as the flavour builds it.
+    # -fprofile-correction: the counters are -fprofile-update=single in a
+    # library that many tasks enter, so a count can be a little off its
+    # neighbours, and gcc smooths that instead of warning about each one.
+    # A function changed since the training is built without its profile;
+    # gcc says so (-Wcoverage-mismatch) and pgo_check counts it.
+    # -Wno-missing-profile: an archive an image links can hold objects the
+    # image does not.  pgo_check knows which objects are in it.
+    set(AMINETXDUO_PGO_USE_FLAGS
+        "-fprofile-use=${AMINETXDUO_PGO_GCDA}"
+        "-fprofile-prefix-path=${CMAKE_BINARY_DIR}"
+        -fprofile-partial-training
+        -fprofile-correction
+        -Wno-error=coverage-mismatch
+        -Wno-missing-profile)
+    # The flags go on the profiled images and the archives they link, and on
+    # nothing else (the bottom of this file): a command has no profile, and
+    # -fprofile-use without one still turns on the passes it implies.
+    # A program that links a profiled archive (tests/crypto68k's
+    # crypto68k_bulk) inlines the profiled copies at its LTO link, and gcc
+    # then warns about a path the profile's cloning made that cannot run:
+    # "iteration 64 invokes undefined behavior" in c68k_sha256_update(),
+    # whose buffer index is below 64 by the context's invariant.  A warning,
+    # not an error, in a USE build; it changes no code.
+    add_link_options(-Wno-error=aggressive-loop-optimizations)
+    add_compile_definitions(AMINETXDUO_PGO_USE)
+endif()
+
+# aminetxduo_pgo_image(<target> <image>): make <target> a profiled image.
+# Call it after the target's own link options, so that --no-gc-sections wins.
+#
+# GENERATE: the profile writer, libgcov for __gcov_info_to_gcda(), and the
+# gcov_info section kept: only __start_gcov_info and __stop_gcov_info refer
+# to it, and this linker's --gc-sections drops it.  The writer is not LTO:
+# its abort() and __gcov_read_counter() must be plain symbols when libgcov's
+# objects ask for them, or the link takes libc's abort(), which needs exit().
+# It is not instrumented either: it differs between GENERATE and USE, so its
+# own counts could never be applied.
+#
+# USE: the same function, empty (see include/aminetxduo/pgo.h).
+function(aminetxduo_pgo_image target image)
+    if(AMINETXDUO_PGO STREQUAL "OFF")
+        return()
+    endif()
+    set(_pgo_src "${CMAKE_SOURCE_DIR}/src/common/ami_pgo_dump.c")
+    target_sources(${target} PRIVATE "${_pgo_src}")
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    target_compile_definitions(${target} PRIVATE
+        "AMINETXDUO_PGO_IMAGE=\"${image}\"")
+    set_property(GLOBAL APPEND PROPERTY AMINETXDUO_PGO_IMAGES ${target})
+    if(AMINETXDUO_PGO STREQUAL "GENERATE")
+        set_source_files_properties("${_pgo_src}" TARGET_DIRECTORY ${target}
+            PROPERTIES COMPILE_OPTIONS "-fno-lto;-fno-profile-arcs")
+        target_link_libraries(${target} PRIVATE gcov)
+        target_link_options(${target} PRIVATE -Wl,--no-gc-sections)
+    else()
+        set_source_files_properties("${_pgo_src}" TARGET_DIRECTORY ${target}
+            PROPERTIES COMPILE_OPTIONS "-fno-profile-use")
+    endif()
+endfunction()
+
 # No CMAKE_BUILD_TYPE means no -O at all, and that is a 45% throughput cliff.
 #
 # CMake adds nothing to CMAKE_C_FLAGS when the build type is empty, so a
@@ -1950,6 +2095,75 @@ if(CMAKE_CROSSCOMPILING)
         release_libraries tools Profile profspin codesets_library)
     if(TARGET tls_library)
         add_dependencies(release_payload tls_library certstore)
+    endif()
+endif()
+
+# THE PROFILE WAS APPLIED.  An AMINETXDUO_PGO=USE build reads the profile in
+# silence: a profile gcc cannot use, out of date or from another compiler
+# gives no error, and the image is then the one an empty profile gives.  That
+# happened once (the .gcda files had no object summary).  tools/check-pgo.py
+# reads what gcc did with each function and fails the build; its header says
+# what it checks.  The release payload depends on it.  The second command is
+# its regression test for that shape of profile.
+if(AMINETXDUO_PGO STREQUAL "USE")
+    get_property(_pgo_images GLOBAL PROPERTY AMINETXDUO_PGO_IMAGES)
+    # The profile's flags: every profiled image and every archive it links,
+    # through the link libraries of the link libraries.  An archive this
+    # misses is an object pgo_check fails as compiled without the profile.  A command that
+    # links one of those archives gets those objects as they are, and its
+    # own objects as without PGO.  -fdump-ipa-profile is what pgo_check
+    # reads: one small file beside each object, no change to the code.
+    set(_pgo_targets ${_pgo_images})
+    set(_pgo_todo ${_pgo_images})
+    while(_pgo_todo)
+        list(POP_FRONT _pgo_todo _pgo_t)
+        get_target_property(_pgo_libs ${_pgo_t} LINK_LIBRARIES)
+        get_target_property(_pgo_ilibs ${_pgo_t} INTERFACE_LINK_LIBRARIES)
+        foreach(_pgo_l IN LISTS _pgo_libs _pgo_ilibs)
+            # $<TARGET_FILE:x> too: tls.library names its archives as files.
+            string(REGEX REPLACE "^\\$<(LINK_ONLY|TARGET_FILE):(.*)>$" "\\2" _pgo_l "${_pgo_l}")
+            if(NOT TARGET "${_pgo_l}")
+                continue()
+            endif()
+            get_target_property(_pgo_real ${_pgo_l} ALIASED_TARGET)
+            if(_pgo_real)
+                set(_pgo_l ${_pgo_real})
+            endif()
+            get_target_property(_pgo_imported ${_pgo_l} IMPORTED)
+            if(_pgo_imported OR _pgo_l IN_LIST _pgo_targets)
+                continue()
+            endif()
+            list(APPEND _pgo_targets ${_pgo_l})
+            list(APPEND _pgo_todo ${_pgo_l})
+        endforeach()
+    endwhile()
+    foreach(_pgo_t IN LISTS _pgo_targets)
+        get_target_property(_pgo_type ${_pgo_t} TYPE)
+        if(NOT _pgo_type STREQUAL "INTERFACE_LIBRARY")
+            target_compile_options(${_pgo_t} PRIVATE
+                "$<$<COMPILE_LANGUAGE:C>:${AMINETXDUO_PGO_USE_FLAGS};-fdump-ipa-profile>")
+        endif()
+    endforeach()
+    foreach(_pgo_t IN LISTS _pgo_images)
+        target_link_options(${_pgo_t} PRIVATE ${AMINETXDUO_PGO_USE_FLAGS})
+    endforeach()
+
+    add_custom_target(pgo_check ALL
+        COMMAND "${AMINETXDUO_PGO_PYTHON3}" tools/check-pgo.py
+                --build "${CMAKE_BINARY_DIR}"
+                --profile "${AMINETXDUO_PGO_USE_DIR}"
+                --compiler "${CMAKE_C_COMPILER}"
+        # The regression test: a .gcda without the object summary is caught.
+        COMMAND "${AMINETXDUO_PGO_PYTHON3}" tools/check-pgo.py --selftest
+                --build "${CMAKE_BINARY_DIR}"
+                --profile "${AMINETXDUO_PGO_USE_DIR}"
+                --compiler "${CMAKE_C_COMPILER}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Checking that the profile was applied"
+        VERBATIM)
+    add_dependencies(pgo_check ${_pgo_images})
+    if(TARGET release_libraries)
+        add_dependencies(release_libraries pgo_check)
     endif()
 endif()
 

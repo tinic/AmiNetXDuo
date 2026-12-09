@@ -179,6 +179,22 @@ if(AMINETXDUO_TLSLIB_LINK)
     target_link_options(tls_library PRIVATE -nostartfiles -Wl,--gc-sections
                         "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/tls.library.map"
                         ${TLSLIB_WRAP_OPTIONS})
+    # After the line above, so that its --no-gc-sections wins.
+    aminetxduo_pgo_image(tls_library tls)
+
+    # Everything in tls.library is built WITHOUT the tracer pass when a
+    # profile is applied.  -fprofile-use turns -ftracer on, and in the GHASH
+    # multiply (nx_crypto_gcm.c, 128 iterations a block) the pass copies the
+    # loop latch into one arm of `if (lsb) v[0] ^= R'.  That `if' then has no
+    # join block, RTL if-conversion leaves it alone, and a jump that is taken
+    # half the time stays where the build without PGO computes the XOR from
+    # the bit.  HTTPS fetch of 64 MB on the A1200 (PiStorm32, Emu68), medians
+    # of 5: 29.2 s without PGO, 32.8 s with it, 26.6 s with it and this flag.
+    if(AMINETXDUO_PGO STREQUAL "USE")
+        foreach(_pgo_tls_target tls_library aminetxduo_tls crypto68k nx_secure nx_crypto)
+            target_compile_options(${_pgo_tls_target} PRIVATE -fno-tracer)
+        endforeach()
+    endif()
 
     # Before the size is printed, so the number reported is the number that
     # ships.  Same reasoning as src/tools/: profreport.py reads the linker map

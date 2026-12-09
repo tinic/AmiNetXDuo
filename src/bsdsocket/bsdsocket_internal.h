@@ -1426,4 +1426,8 @@ ULONG bsd_scope_live(ULONG scope, ULONG epoch);
    Declared here rather than left to an extern in the consumer, so the two
    cannot drift apart. */
 UINT bsd_recv_once(VOID *arg, ULONG wait);
+/* AMI_PGO_DUMP(): the profile of an AMINETXDUO_PGO=GENERATE build, written
+   when the stack has shut down (library.c). */
+#include "aminetxduo/pgo.h"
+
 #endif /* AMINETXDUO_BSDSOCKET_INTERNAL_H */
