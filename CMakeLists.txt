@@ -289,6 +289,13 @@ elseif(AMINETXDUO_PGO STREQUAL "USE")
     # The flags go on the profiled images and the archives they link, and on
     # nothing else (the bottom of this file): a command has no profile, and
     # -fprofile-use without one still turns on the passes it implies.
+    # A program that links a profiled archive (tests/crypto68k's
+    # crypto68k_bulk) inlines the profiled copies at its LTO link, and gcc
+    # then warns about a path the profile's cloning made that cannot run:
+    # "iteration 64 invokes undefined behavior" in c68k_sha256_update(),
+    # whose buffer index is below 64 by the context's invariant.  A warning,
+    # not an error, in a USE build; it changes no code.
+    add_link_options(-Wno-error=aggressive-loop-optimizations)
     add_compile_definitions(AMINETXDUO_PGO_USE)
 endif()
 
