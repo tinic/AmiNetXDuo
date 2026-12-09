@@ -1,32 +1,41 @@
 #!/usr/bin/env python3
-"""Turn the profile of a training run into the .gcda files gcc can use.
+"""Turn the profile of a training run into what gcc can use.
 
   tools/pgo-summary.py INPUT... OUTDIR
+  tools/pgo-summary.py --stream OUTFILE INPUT...
 
-An INPUT is a <image>.pgo stream written by src/common/ami_pgo_dump.c, or a
-directory of them.  OUTDIR gets one .gcda file per object, under the name
-that -fprofile-use=OUTDIR -fprofile-prefix-path=<build dir> looks for: the
-object's path below the build directory with every '/' made '#'.
+An INPUT is a <image>.pgo stream written by src/common/ami_pgo_dump.c, a
+directory of them, or a stream this script wrote with --stream.
+
+OUTDIR gets one .gcda file per object, under the name that
+-fprofile-use=OUTDIR -fprofile-prefix-path=<build dir> looks for: the
+object's path below the build directory with every '/' made '#'.  An
+AMINETXDUO_PGO=USE configure runs this on pgo/<flavour>/profile.pgo.
+
+--stream writes every object of every INPUT into ONE stream, in name order
+and without the object summary: pgo/<flavour>/profile.pgo, one file in the
+tree where the .gcda files are hundreds.
 
 Three things happen on the way.
 
   The streams are split into objects.
 
-  An object that is linked into two images is in two streams (an archive
-  member both use); its counters are added.  The two records must describe the
-  same functions, or this stops.
+  An object that is in two streams (an archive member that two images link,
+  or one image in two legs of the training) has its counters added.  The two
+  records must describe the same functions, or this stops.
 
-  Every file gets the GCOV_TAG_OBJECT_SUMMARY record.  The images write their
-  files with libgcov's __gcov_info_to_gcda(), the freestanding entry, which
-  leaves it out (libgcov writes it only from its own exit-time dump).  gcc
-  -fprofile-use finds a file without it, reads it, prints no warning, and
+  Every .gcda file gets the GCOV_TAG_OBJECT_SUMMARY record.  The images write
+  their files with libgcov's __gcov_info_to_gcda(), the freestanding entry,
+  which leaves it out (libgcov writes it only from its own exit-time dump).
+  gcc -fprofile-use finds a file without it, reads it, prints no warning, and
   then drops every count: the profile pass says "Profile info is missing;
   giving up" in its dump and the image is the one an empty profile directory
   gives.  The record is runs = 1 and sum_max = the largest arc counter of the
   whole run, the same in every file, which is what libgcov's own summary of a
-  one-run program holds.
+  one-run program holds.  tools/check-pgo.py --selftest proves that a file
+  without it is caught.
 
-Output is one key=value line per image and one for the whole.  Exit 1 on a
+Output is one key=value line per input and one for the whole.  Exit 1 on a
 stream or a record this does not understand.
 
 SPDX-License-Identifier: MIT
@@ -138,9 +147,12 @@ def merge(a, b, what):
 
 
 def emit(parsed, sum_max):
+    """The .gcda bytes of a parse_gcda() result; with the object summary
+    unless sum_max is None."""
     e, header, records = parsed
     out = bytearray(header)
-    out += struct.pack(e + "IIII", TAG_SUMMARY, 8, 1, min(sum_max, 0xFFFFFFFF))
+    if sum_max is not None:
+        out += struct.pack(e + "IIII", TAG_SUMMARY, 8, 1, min(sum_max, 0xFFFFFFFF))
     for tag, payload, counters in records:
         if counters is None:
             out += struct.pack(e + "Ii", tag, len(payload)) + payload
@@ -153,12 +165,10 @@ def emit(parsed, sum_max):
     return bytes(out)
 
 
-def main():
-    if len(sys.argv) < 3:
-        sys.exit(__doc__)
-    outdir = sys.argv[-1]
+def expand(args):
+    """The stream files that the INPUT arguments name."""
     streams = []
-    for arg in sys.argv[1:-1]:
+    for arg in args:
         if os.path.isdir(arg):
             found = sorted(os.path.join(arg, n) for n in os.listdir(arg)
                            if n.endswith(".pgo"))
@@ -167,9 +177,12 @@ def main():
             streams += found
         else:
             streams.append(arg)
+    return streams
 
+
+def load(streams, report=None):
+    """{object name: parse_gcda() result}, every stream added up."""
     merged = {}
-    shared = 0
     for path in streams:
         objects = split_stream(path)
         counters = nonzero = with_counts = 0
@@ -182,25 +195,68 @@ def main():
             with_counts += 1 if nz else 0
             if name in merged:
                 merge(merged[name], parsed, name)
-                shared += 1
             else:
                 merged[name] = parsed
-        image = os.path.basename(path)
-        image = image[:-4] if image.endswith(".pgo") else image
-        print(f"image={image} objects={len(objects)} objects_with_counts={with_counts} "
-              f"counters={counters} counters_nonzero={nonzero}")
+        if report:
+            image = os.path.basename(path)
+            image = image[:-4] if image.endswith(".pgo") else image
+            report(f"image={image} objects={len(objects)} objects_with_counts={with_counts} "
+                   f"counters={counters} counters_nonzero={nonzero}")
+    return merged
 
+
+def functions(parsed):
+    """[(ident, executed)] of one object: executed is any arc counted."""
+    out = []
+    ident = None
+    for tag, payload, counters in parsed[2]:
+        if tag == TAG_FUNCTION:
+            ident = struct.unpack(parsed[0] + "I", payload[:4])[0] if len(payload) >= 4 else None
+            if ident is not None:
+                out.append([ident, False])
+        elif counters is not None and out and any(counters):
+            out[-1][1] = True
+    return [tuple(f) for f in out]
+
+
+def main():
+    args = sys.argv[1:]
+    stream_out = None
+    if args[:1] == ["--stream"]:
+        if len(args) < 3:
+            sys.exit(__doc__)
+        stream_out, args = args[1], args[2:]
+    elif len(args) < 2:
+        sys.exit(__doc__)
+    else:
+        outdir, args = args[-1], args[:-1]
+
+    merged = load(expand(args), report=print)
     sum_max = 0
     for parsed in merged.values():
         for r in parsed[2]:
             if r[2]:
                 sum_max = max(sum_max, max(r[2]))
+
+    if stream_out:
+        out = bytearray(STREAM_MAGIC)
+        for name in sorted(merged):
+            data = emit(merged[name], None)
+            out += struct.pack(">4sI", b"NAME", len(name)) + name.encode("ascii")
+            out += struct.pack(">4sI", b"DATA", len(data)) + data
+        out += struct.pack(">4sI", b"END ", len(merged))
+        with open(stream_out, "wb") as f:
+            f.write(out)
+        executed = sum(1 for p in merged.values() for _, x in functions(p) if x)
+        print(f"objects={len(merged)} functions_executed={executed} "
+              f"sum_max={sum_max} bytes={len(out)} out={stream_out}")
+        return
+
     os.makedirs(outdir, exist_ok=True)
     for name, parsed in merged.items():
         with open(os.path.join(outdir, name.replace("/", "#")), "wb") as f:
             f.write(emit(parsed, sum_max))
-    print(f"gcda_files={len(merged)} merged_from_two_images={shared} "
-          f"sum_max={sum_max} out={outdir}")
+    print(f"gcda_files={len(merged)} sum_max={sum_max} out={outdir}")
 
 
 if __name__ == "__main__":

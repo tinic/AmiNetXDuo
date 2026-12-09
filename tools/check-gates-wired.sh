@@ -77,6 +77,11 @@ want lvo-matrix     tools/ci.sh                      'check-lvo-matrix\.sh'
 want lvo-clobbers   tools/ci.sh                      'check-lvo-clobbers\.sh'
 want call-abi       tools/ci.sh                      'check-call-abi\.sh'
 want generated      .githooks/pre-commit             'check-generated\.sh'
+# The fat flavour's profile was applied, is current and fits the compiler:
+# the pgo_check target of every AMINETXDUO_PGO=USE build, which the release
+# payload depends on, and its regression test (--selftest) for a profile gcc
+# reads and drops.
+want pgo-profile    CMakeLists.txt                   'check-pgo\.py'
 
 # Gate 5: the push itself.  .githooks/pre-push refuses a tree the host stage
 # has not passed on, and stage_host writes the stamp it reads.  Both halves

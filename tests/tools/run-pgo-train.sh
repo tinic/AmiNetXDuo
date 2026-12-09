@@ -3,10 +3,9 @@
 # ONE LEG of the training run of an AMINETXDUO_PGO=GENERATE build: one
 # machine model and one emulated network card.
 #
-#   tests/tools/run-pgo-train.sh [-m MODEL] [-N BOARD] [-t SECONDS]
-#                                [-b BUILDDIR] [-T TOOLSBUILD] [-k KBYTES]
-#                                [-s TLSKBYTES] [-n ROUNDS] [-o OUTDIR]
-#                                [-r RAWDIR] [-W]
+#   tests/tools/run-pgo-train.sh -r RAWDIR [-m MODEL] [-N BOARD]
+#                                [-t SECONDS] [-b BUILDDIR] [-T TOOLSBUILD]
+#                                [-k KBYTES] [-s TLSKBYTES] [-n ROUNDS]
 #
 # tests/tools/run-pgo-train-all.sh runs every leg and merges them; that is the
 # command a build job runs.  This one is the leg.
@@ -17,18 +16,14 @@
 # profile lands on the emulated hard drive, which is a host directory: each
 # profiled image writes SYS:anxpgo/<image>.pgo (src/common/ami_pgo_dump.c).
 # The images that are profiled are the ones the build has: bsdsocket.library
-# always, tls.library, and anxnet.device, which drives the card.  -r keeps
-# those files in RAWDIR; OUTDIR (build/pgo-profile by default) gets the .gcda
-# files tools/pgo-summary.py makes of them, which is what
-# -DAMINETXDUO_PGO=USE -DAMINETXDUO_PGO_DIR=<OUTDIR> reads.
+# always, tls.library, and anxnet.device, which drives the card.  Those files
+# are copied to RAWDIR, and tools/pgo-summary.py reads them once to prove
+# they are whole.
 #
 # -T names a build without PGO for the commands (ToolsSmoke, iperf, fetch,
 # ...).  The GENERATE tree instruments them too, and an instrumented command
 # links libgcov's file writer, whose formatting needs mathieeedoubbas.library,
 # which the test Workbench does not have.  Only the images are profiled.
-#
-# -W runs the same workload on a build that is NOT instrumented and collects
-# nothing: the check that a USE build boots and moves the data.
 #
 # FIXED WORK, NOT FIXED TIME.  Every transfer is a byte count.  A profile of
 # work measured in time counts more of whatever the machine is fast at, so
@@ -54,8 +49,7 @@
 # The card comes from tools/sana2-stage.sh, as in tests/tools/run-iperf.sh:
 # the build's own anxnet.device for every board it covers.
 #
-# Output: one key=value line.  Exit 0 when the leg ran and, without -W, wrote
-# a profile.
+# Output: one key=value line.  Exit 0 when the leg ran and wrote a profile.
 #
 # SPDX-License-Identifier: MIT
 
@@ -72,11 +66,9 @@ BUILD="${AMINETXDUO_BUILD:-build/cm}"
 KB=2048
 TLSKB=""
 ROUNDS=1
-OUT="$ROOT/build/pgo-profile"
 RAW=""
 TBUILD=""
-WORKLOAD_ONLY=no
-while getopts "m:N:t:b:T:k:s:n:o:r:W" opt; do
+while getopts "m:N:t:b:T:k:s:n:r:" opt; do
     case "$opt" in
         m) MODEL="$OPTARG" ;;
         N) BOARD="$OPTARG" ;;
@@ -86,12 +78,11 @@ while getopts "m:N:t:b:T:k:s:n:o:r:W" opt; do
         k) KB="$OPTARG" ;;
         s) TLSKB="$OPTARG" ;;
         n) ROUNDS="$OPTARG" ;;
-        o) OUT="$OPTARG" ;;
         r) RAW="$OPTARG" ;;
-        W) WORKLOAD_ONLY=yes ;;
         *) sed -n '3,8p' "$0" >&2; exit 2 ;;
     esac
 done
+[ -n "$RAW" ] || { sed -n '3,8p' "$0" >&2; exit 2; }
 [ -n "$TLSKB" ] || TLSKB=$((KB / 8))
 
 case "$BUILD" in
@@ -105,13 +96,11 @@ case "$TBUILD" in
 esac
 TOOLS="$TOOLSDIR/src/tools"
 BSD="$BUILDDIR/src/bsdsocket/bsdsocket.library"
-if [ "$WORKLOAD_ONLY" = no ]; then
-    grep -q '^AMINETXDUO_PGO:STRING=GENERATE$' "$BUILDDIR/CMakeCache.txt" || {
-        echo "$BUILDDIR is not an AMINETXDUO_PGO=GENERATE build" >&2; exit 2; }
-    grep -q '^AMINETXDUO_PGO_OUT:STRING=SYS:anxpgo$' "$BUILDDIR/CMakeCache.txt" || {
-        echo "$BUILDDIR must be configured with -DAMINETXDUO_PGO_OUT=SYS:anxpgo" >&2
-        exit 2; }
-fi
+grep -q '^AMINETXDUO_PGO:STRING=GENERATE$' "$BUILDDIR/CMakeCache.txt" || {
+    echo "$BUILDDIR is not an AMINETXDUO_PGO=GENERATE build" >&2; exit 2; }
+grep -q '^AMINETXDUO_PGO_OUT:STRING=SYS:anxpgo$' "$BUILDDIR/CMakeCache.txt" || {
+    echo "$BUILDDIR must be configured with -DAMINETXDUO_PGO_OUT=SYS:anxpgo" >&2
+    exit 2; }
 
 export AMINETXDUO_RUN_TAG="${AMINETXDUO_RUN_TAG:-pgotrain}"
 PORT_BASE=$((20000 + ($(printf '%s' "$AMINETXDUO_RUN_TAG" | cksum |
@@ -283,17 +272,15 @@ https_gets=$(grep -c '"GET /blobtls' "$PEERLOG/https.err" 2>/dev/null || true)
 tcp_done=$(cat "$PEERLOG"/tcp-*.out 2>/dev/null | grep -c 'peer_role=serve' || true)
 stopped=$(grep -ac '^Network stopped' "$HD/tools.txt" 2>/dev/null || true)
 n=0; images=""
-if [ "$WORKLOAD_ONLY" = no ]; then
-    # One <image>.pgo per profiled image; tools/pgo-summary.py makes the .gcda
-    # files of them, with the object summary gcc will not read a profile without.
-    rm -rf "$OUT"
-    if ls "$HD"/anxpgo/*.pgo >/dev/null 2>&1; then
-        images=$(cd "$HD/anxpgo" && ls ./*.pgo | sed 's#^\./##; s#\.pgo$##' | tr '\n' ',' | sed 's/,$//')
-        if [ -n "$RAW" ]; then
-            rm -rf "$RAW"; mkdir -p "$RAW"; cp "$HD"/anxpgo/*.pgo "$RAW"/
-        fi
-        python3 "$ROOT/tools/pgo-summary.py" "$HD/anxpgo" "$OUT" > "$PEERLOG/summary.out"
-        n=$(find "$OUT" -name '*.gcda' | wc -l | tr -d ' ')
+# One <image>.pgo per profiled image, read once here to prove it is whole.
+rm -rf "$RAW"
+if ls "$HD"/anxpgo/*.pgo >/dev/null 2>&1; then
+    images=$(cd "$HD/anxpgo" && ls ./*.pgo | sed 's#^\./##; s#\.pgo$##' | tr '\n' ',' | sed 's/,$//')
+    mkdir -p "$RAW"
+    cp "$HD"/anxpgo/*.pgo "$RAW"/
+    if python3 "$ROOT/tools/pgo-summary.py" --stream "$PEERLOG/leg.pgo" "$RAW" \
+            > "$PEERLOG/summary.out"; then
+        n=$(sed -n 's/^objects=\([0-9]*\) .*/\1/p' "$PEERLOG/summary.out")
     fi
 fi
 rc=0
@@ -302,10 +289,10 @@ rc=0
 [ "${tcp_done:-0}" -eq $((ROUNDS * 13)) ] || rc=1
 [ "${stopped:-0}" -ge 1 ] || rc=1
 [ -z "$TLSLIB" ] || [ "${https_gets:-0}" -eq "$ROUNDS" ] || rc=1
-[ "$WORKLOAD_ONLY" = yes ] || [ "$n" -gt 0 ] || rc=1
-printf 'leg=%s:%s run_rc=%s http_gets=%s/%s https_gets=%s/%s tcp_uploads=%s/%s stack_stopped=%s rounds=%s kbytes=%s tls_kbytes=%s images=%s gcda=%s wall_s=%s result=%s\n' \
+[ "${n:-0}" -gt 0 ] || rc=1
+printf 'leg=%s:%s run_rc=%s http_gets=%s/%s https_gets=%s/%s tcp_uploads=%s/%s stack_stopped=%s rounds=%s kbytes=%s tls_kbytes=%s images=%s objects=%s wall_s=%s result=%s\n' \
        "$MODEL" "$BOARD" "$RUN_RC" "${http_gets:-0}" "$HTTP_WANT" "${https_gets:-0}" \
        "$([ -n "$TLSLIB" ] && echo "$ROUNDS" || echo 0)" "${tcp_done:-0}" $((ROUNDS * 13)) \
-       "${stopped:-0}" "$ROUNDS" "$KB" "$TLSKB" "${images:-none}" "$n" \
+       "${stopped:-0}" "$ROUNDS" "$KB" "$TLSKB" "${images:-none}" "${n:-0}" \
        $(($(date +%s) - T_START)) "$([ $rc -eq 0 ] && echo ok || echo FAIL)"
 exit $rc

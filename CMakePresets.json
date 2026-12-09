@@ -27,11 +27,12 @@
       "name": "fat",
       "inherits": "amiga",
       "displayName": "fat",
-      "description": "Libs/fat, Devs/Networks/fat, C/fat. The full stack at -O2 for 68020 and up.",
+      "description": "Libs/fat, Devs/Networks/fat, C/fat. The full stack at -O2 for 68020 and up, built with the profile in pgo/fat.",
       "cacheVariables": {
         "AMINETXDUO_PROFILE": "fat",
         "AMINETXDUO_CPU": "68020-60",
-        "AMINETXDUO_OPT": "O2"
+        "AMINETXDUO_OPT": "O2",
+        "AMINETXDUO_PGO": "USE"
       }
     },
     {

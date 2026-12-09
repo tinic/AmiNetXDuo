@@ -291,8 +291,37 @@ def parse_exe(path):
     return code, syms
 
 
+def parse_discarded(lines):
+    """-> {(input section, size, file)} the linker dropped (--gc-sections).
+    None of those bytes reach the image, so there is nothing to check."""
+    out = set()
+    try:
+        start = lines.index("Discarded input sections")
+    except ValueError:
+        return out
+    pending = None
+    for l in lines[start + 1:]:
+        if l.startswith("Memory Configuration") or l.startswith("Linker script"):
+            break
+        if pending:
+            m = re.match(r"^\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$", l)
+            if m:
+                out.add((pending, int(m.group(1), 16), m.group(2).strip()))
+            pending = None
+            continue
+        m = re.match(r"^ (\.\S+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$", l)
+        if m:
+            out.add((m.group(1), int(m.group(2), 16), m.group(3).strip()))
+            continue
+        m = re.match(r"^ (\.\S+)\s*$", l)
+        if m:
+            pending = m.group(1)
+    return out
+
+
 def parse_map(mapfile):
-    """-> ((.text start, size), [(input section, addr, size, file)])."""
+    """-> ((.text start, size), [(input section, addr, size, file)],
+    {discarded (input section, size, file)})."""
     lines = open(mapfile, encoding="latin-1").read().split("\n")
     try:
         start = next(i for i, l in enumerate(lines)
@@ -323,7 +352,7 @@ def parse_map(mapfile):
             pending = m.group(1)
     if not text_out or text_out[0] != 0:
         die("map_text_not_at_0")
-    return text_out, entries
+    return text_out, entries, parse_discarded(lines[:start])
 
 
 def main():
@@ -342,7 +371,7 @@ def main():
         return p
 
     code, syms = parse_exe(binary)
-    text_out, entries = parse_map(mapfile)
+    text_out, entries, discarded = parse_map(mapfile)
     if text_out[1] > len(code):
         die("map_text_larger_than_code_hunk")
 
@@ -420,6 +449,13 @@ def main():
             if h["type"] != HUNK_CODE:
                 continue
             if h["idx"] not in base:
+                # A section --gc-sections dropped is not in the image.  An
+                # AMINETXDUO_PGO=USE build puts a function the profile calls
+                # hot in .text.hot, and a command that links it and never
+                # calls it drops that hunk.
+                if any(d == (h["name"], s_, path) for s_ in (h["size"], (h["size"] + 3) & ~3)
+                       for d in discarded):
+                    continue
                 if h["relrel"] or h["extrel"]:
                     print("pcrel_unscanned=%s hunk=%d reason=not_in_map" % (path, h["idx"]))
                     unscanned += 1
