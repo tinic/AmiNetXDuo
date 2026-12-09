@@ -127,13 +127,21 @@ done
 objects=0
 if [ "$failed" -eq 0 ] && [ -n "$raws" ]; then
     mkdir -p "$OUT"
+    # The toolchain file sets the compiler, so it is not in CMakeCache.txt.
+    cc=$(sed -n 's/^set(CMAKE_C_COMPILER "\(.*\)")$/\1/p' \
+         "$BUILDDIR"/CMakeFiles/*/CMakeCCompiler.cmake | head -1)
+    src=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$BUILDDIR/CMakeCache.txt")
+    bld=$(sed -n 's/^CMAKE_CACHEFILE_DIR:INTERNAL=//p' "$BUILDDIR/CMakeCache.txt")
+    # With each function's source file and line from the build's .gcno
+    # notes, its directories named S, B and T (tools/pgo-summary.py, PATHS).
     # shellcheck disable=SC2086
-    python3 "$ROOT/tools/pgo-summary.py" --stream "$OUT/profile.pgo" $raws \
-        > "$RAWDIR/summary.out"
+    python3 "$ROOT/tools/pgo-summary.py" --stream "$OUT/profile.pgo" \
+        --notes "$BUILDDIR" --root "S=$src" --root "B=$bld" \
+        --root "T=$(dirname "$(dirname "$cc")")" $raws > "$RAWDIR/summary.out" || {
+        echo "pgo_train preset=$PRESET result=FAIL reason=summary"; exit 1; }
     objects=$(sed -n 's/^objects=\([0-9]*\) .*/\1/p' "$RAWDIR/summary.out")
     images=$(for d in $raws; do ls "$d"; done | sed 's/\.pgo$//' | sort -u |
              tr '\n' ',' | sed 's/,$//')
-    cc=$(sed -n 's/^CMAKE_C_COMPILER:[A-Z]*=//p' "$BUILDDIR/CMakeCache.txt")
     {
         echo "# The training run of pgo/$PRESET/profile.pgo, written by"
         echo "# tests/tools/run-pgo-train-all.sh.  tools/check-pgo.py reads it."

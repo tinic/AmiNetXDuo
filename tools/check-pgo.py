@@ -18,8 +18,8 @@ was not.
 
 Which objects: the ones the linker put into a trained image (profile.txt
 `images=`), from that image's link map.  Which functions: a function the
-training ran is one with a counted arc in profile.pgo; its gcda ident is the
-profile id the dump prints for it.
+training ran is one with a counted arc in the .gcda files configure wrote
+(<build>/pgo-gcda); its ident there is the profile id the dump prints for it.
 
 THREE GATES, each one key=value line, exit 1 when any fails:
 
@@ -77,6 +77,17 @@ def read_profile_txt(profdir):
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 out[k.strip()] = v.strip()
+    return out
+
+
+def load_gcda(build):
+    """{object .gcda name: parse_gcda() result} of the .gcda files the build
+    read: <build>/pgo-gcda, which configure wrote from profile.pgo."""
+    out = {}
+    d = os.path.join(build, "pgo-gcda")
+    for n in sorted(os.listdir(d)):
+        with open(os.path.join(d, n), "rb") as f:
+            out[n.replace("#", "/")] = pgo.parse_gcda(f.read(), n, summary_ok=True)
     return out
 
 
@@ -217,7 +228,7 @@ def gate(args):
         print(f"pgo_toolchain: the profile was trained with another compiler; {retrain}")
         rc = 1
 
-    merged = pgo.load([os.path.join(args.profile, "profile.pgo")])
+    merged = load_gcda(args.build)
     total = dict(objects=0, objects_without_profile=0, functions=0,
                  with_profile=0, executed=0, lost=0)
     missing = []
@@ -305,7 +316,7 @@ def flags_of(build, obj):
 def selftest(args):
     """Compile one object with and without the object summary."""
     info = read_profile_txt(args.profile)
-    merged = pgo.load([os.path.join(args.profile, "profile.pgo")])
+    merged = load_gcda(args.build)
     # The object of a trained image with the most functions the training
     # ran: the clearest difference between the two compiles.
     best = None

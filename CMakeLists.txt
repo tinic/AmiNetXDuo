@@ -225,8 +225,11 @@ if(NOT AMINETXDUO_PGO MATCHES "^(OFF|GENERATE|USE)$")
     message(FATAL_ERROR "AMINETXDUO_PGO=${AMINETXDUO_PGO} is not OFF, GENERATE or USE.")
 endif()
 if(AMINETXDUO_PGO STREQUAL "GENERATE")
+    # -ftest-coverage: the .gcno notes beside each object, where the training
+    # reads each function's source file and line (tools/pgo-summary.py,
+    # PATHS).  Notes only; the code is the same.
     add_compile_options(-fprofile-arcs -fprofile-info-section=gcov_info
-                        -fprofile-update=single)
+                        -fprofile-update=single -ftest-coverage)
     add_link_options(-fprofile-arcs)
     add_compile_definitions(AMINETXDUO_PGO_GENERATE
         "AMINETXDUO_PGO_PREFIX=\"${CMAKE_BINARY_DIR}/\""
@@ -249,8 +252,15 @@ elseif(AMINETXDUO_PGO STREQUAL "USE")
     # Again at every configure, and a new profile.pgo configures again.
     file(REMOVE_RECURSE "${AMINETXDUO_PGO_GCDA}")
     find_program(AMINETXDUO_PGO_PYTHON3 NAMES python3 REQUIRED)
+    # gcc names a static function by its source path, so the profile is
+    # moved to this checkout's directories: S the source, B the build, T the
+    # toolchain (the directory above the compiler's bin/).
+    get_filename_component(_pgo_tc "${CMAKE_C_COMPILER}" DIRECTORY)
+    get_filename_component(_pgo_tc "${_pgo_tc}" DIRECTORY)
     execute_process(
         COMMAND "${AMINETXDUO_PGO_PYTHON3}" "${CMAKE_SOURCE_DIR}/tools/pgo-summary.py"
+                --root "S=${CMAKE_SOURCE_DIR}" --root "B=${CMAKE_BINARY_DIR}"
+                --root "T=${_pgo_tc}"
                 "${_pgo_dir}/profile.pgo" "${AMINETXDUO_PGO_GCDA}"
         OUTPUT_VARIABLE _pgo_out ERROR_VARIABLE _pgo_err
         RESULT_VARIABLE _pgo_rc)
