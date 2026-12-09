@@ -7,6 +7,20 @@ are history.
 
 ## Unreleased
 
+- httpd lists its addresses for scripts at `/api` and `/api.json`. Every
+  answer names it in a `Link` header.
+- httpd -T: `POST /run` runs one command line and answers with its output,
+  its RC and its state. `?stream=1` sends the output as it is printed.
+  `?detach=1`, `/jobs` and `DELETE /jobs/<id>` run it in the background. The
+  command gets `NIL:` for input and a timeout, 60 s by default.
+- httpd -T: `/tasks` lists every task, `/signal` sends Ctrl-C to one, and
+  `/reboot` writes every volume out and restarts.
+- httpd -C: `/screen.png` is the front screen as a PNG. `/input` types text,
+  presses keys and clicks the mouse.
+- httpd -T or -C: `/info` gives versions, CPU, memory, uptime, interfaces and
+  the screen size.
+- `tools/amiga` in the source tree uses these from a host shell.
+
 - iperf no longer reports a short transfer as about 100 minutes at a few
   Kbit/s. This occurred on an A3000 with a 68060 at 100 MHz. timer.device
   can give an E-Clock value that is a little smaller than the value before

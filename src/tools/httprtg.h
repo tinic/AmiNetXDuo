@@ -70,4 +70,11 @@ BOOL  http_rtg_owns_p96(struct BitMap *bm);
 
 ULONG http_rtg_word(char *out, ULONG cap);
 
+/* Rows [y0, y0+rows) of a public screen's RastPort as 8-bit R, G, B, `stride`
+   bytes apart, through cybergraphics ReadPixelArray(RECTFMT_RGB), which
+   Picasso96 provides as well.  Touches no state the console keeps.  FALSE
+   when there is no such library or it read nothing. */
+BOOL  http_rtg_read_rgb(struct RastPort *rp, UWORD width, UWORD y0,
+                        UWORD rows, UBYTE *dst, ULONG stride);
+
 #endif /* AMINETXDUO_HTTPRTG_H */

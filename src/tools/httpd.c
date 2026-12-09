@@ -19,9 +19,21 @@
 #include "httpstatus.h"
 #include "httpiperf.h"
 #include "httpxml.h"
+#include "httpagent.h"
+#include "httpjob.h"
+#include "httppng.h"
+#include "tool_reboot.h"
 #include "iperfcore.h"
 #include "aminetxduo/version.h"
 #include "aminetxduo/textconv.h"
+#include "aminetxduo/rfb_encode.h"
+
+#include <devices/timer.h>
+#include <exec/execbase.h>
+#include <exec/memory.h>
+#include <proto/timer.h>
+
+extern struct Device *TimerBase;        /* compat.c, for ReadEClock()     */
 
 const char *const tool_name = "httpd";
 
@@ -177,7 +189,8 @@ enum
     HTTPD_M_MOVE,
     HTTPD_M_PROPPATCH,
     HTTPD_M_LOCK,
-    HTTPD_M_UNLOCK
+    HTTPD_M_UNLOCK,
+    HTTPD_M_POST
 };
 
 /* A method can carry a request body. */
@@ -190,6 +203,19 @@ enum
 #define HTTPD_F_UPLOAD  0x04
 
 typedef struct HttpConn HttpConn;
+
+/* What a request to one of the endpoints at /api carries past the pass it was
+   parsed in: its query, and a POST's body.  Taken only for those requests. */
+#define HTTPD_AGENT_Q_MAX       256
+#define HTTPD_AGENT_BODY_MAX    1024
+
+typedef struct HttpAgentReq
+{
+    char  query[HTTPD_AGENT_Q_MAX];
+    UWORD len;
+    UBYTE over;                     /* the body was longer than the buffer */
+    char  body[HTTPD_AGENT_BODY_MAX + 1];
+} HttpAgentReq;
 
 typedef struct HttpMethod
 {
@@ -219,7 +245,8 @@ enum
     CONN_DRAIN,         /* reading away a refused request's body           */
     CONN_WS,            /* the 101 has gone, this is frames from here on   */
     CONN_IPERF,         /* a slice of a throughput run per pass, as WALK   */
-    CONN_FB             /* the console: a screen grab per pass, and frames */
+    CONN_FB,            /* the console: a screen grab per pass, and frames */
+    CONN_JOB            /* a /run waiting for its command, no socket work  */
 };
 
 /* Where a tree walk has got to.  DELETE and COPY of a drawer are the only work
@@ -252,7 +279,10 @@ enum
     PROD_NONE = 0,      /* what is in out[] is the whole answer            */
     PROD_FILE,          /* the rest of an open file                        */
     PROD_INDEX,         /* a generated HTML directory listing              */
-    PROD_PROPFIND       /* a generated 207 multistatus                     */
+    PROD_PROPFIND,      /* a generated 207 multistatus                     */
+    PROD_MEM,           /* file_left bytes already in fbuf                 */
+    PROD_PNG,           /* /screen.png, a band of rows a pass              */
+    PROD_JOB            /* a job's output file, as UTF-8                   */
 };
 
 enum
@@ -352,6 +382,17 @@ struct HttpConn
     UBYTE   ws_take;                /* ?take=1: claim it from whoever has  */
     UBYTE   ws_fresh;               /* ?fresh=1: replay the prompt (first  */
     UBYTE   ws_slot;                /* ?session=0/1, default 0             */
+
+    /* The endpoints at /api: which one, a /jobs/<id>'s id, and the job this
+       connection waits on or reads. */
+    UBYTE   agent;                  /* HTTP_AGENT_, 0 for anything else    */
+    UBYTE   agent_reboot;           /* restart once this answer has left   */
+    UBYTE   job_held;
+    UBYTE   job_follow;             /* ?stream=1: send output as it comes  */
+    UBYTE   job_wait;               /* nothing new yet: back to CONN_JOB   */
+    ULONG   agent_id;
+    ULONG   job_id;
+    HttpAgentReq *areq;
 
     /* Everything after the 101 is httpterm.c's, and this is the whole of what
        that costs a connection here. */
@@ -583,6 +624,8 @@ static VOID httpd_begin(HttpConn *c, ULONG status)
     httpd_out(c, "\r\nDate: ");
     httpd_out(c, date);
     httpd_out(c, "\r\nServer: AmiNetXDuo-httpd/" AMINETXDUO_VERSION "\r\n");
+    /* RFC 8631: where a client that knows only the address finds the rest. */
+    httpd_out(c, "Link: </api>; rel=\"service-desc\"\r\n");
 }
 
 static VOID httpd_header(HttpConn *c, const char *name, const char *value)
@@ -697,6 +740,10 @@ static VOID httpd_error(HttpConn *c, ULONG status, const char *detail)
     ok = ok && hs_append(httpd_page, sizeof(httpd_page), &used, "</h1><p>");
     ok = ok && hs_append(httpd_page, sizeof(httpd_page), &used,
                          (detail != NULL) ? detail : "");
+    if (status == 404 || status == 405)
+        ok = ok && hs_append(httpd_page, sizeof(httpd_page), &used,
+                             "</p><p>This server's endpoints are listed at "
+                             "<a href=\"/api\">/api</a>.");
     ok = ok && hs_append(httpd_page, sizeof(httpd_page), &used,
                          "</p></body></html>\r\n");
 
@@ -719,6 +766,7 @@ static VOID httpd_error(HttpConn *c, ULONG status, const char *detail)
    is generated from. */
 static VOID httpd_walk_release(HttpConn *c);
 static VOID httpd_iperf_release(HttpConn *c);
+static VOID httpd_agent_release(HttpConn *c);
 
 /* A PUT that never finished.  The temporary is deleted rather than left, so the
    client sees the old file or the new one and never a third thing. */
@@ -758,6 +806,8 @@ static VOID httpd_close(HttpConn *c)
     httpd_walk_release(c);
     httpd_put_abandon(c);
     httpd_iperf_release(c);
+    httpd_agent_release(c);
+    c->agent_reboot = 0;
 
     /* Keep the Shell briefly so this slot can be reattached after a browser
        reload or dropped connection. The event loop expires detached slots. */
@@ -813,6 +863,7 @@ static VOID httpd_reset(HttpConn *c)
 
     httpd_walk_release(c);
     httpd_put_abandon(c);
+    httpd_agent_release(c);
 
     c->state     = CONN_REQUEST;
     c->producer  = PROD_NONE;
@@ -2115,6 +2166,9 @@ static VOID httpd_emit_chunk(HttpConn *c, ULONG len)
 /* The next piece of a streamed answer.  TRUE while there is more to come.
    Called only when out[] has been fully sent, so it can fill it from scratch
    each time; the connection carries the position it left off at. */
+static BOOL httpd_produce_png(HttpConn *c);
+static BOOL httpd_produce_job(HttpConn *c);
+
 static BOOL httpd_produce(HttpConn *c)
 {
     c->out_len     = 0;
@@ -2123,6 +2177,20 @@ static BOOL httpd_produce(HttpConn *c)
 
     switch (c->producer)
     {
+        case PROD_MEM:
+            if (c->file_left == 0UL || c->fbuf == NULL)
+                return FALSE;
+            c->out_in_fbuf = 1;
+            c->out_len     = c->file_left;
+            c->file_left   = 0;
+            return TRUE;
+
+        case PROD_PNG:
+            return httpd_produce_png(c);
+
+        case PROD_JOB:
+            return httpd_produce_job(c);
+
         case PROD_FILE:
         {
             UBYTE *buf = c->out;
@@ -2618,6 +2686,8 @@ static VOID httpd_do_get(HttpConn *c)
                 ok = hs_append(httpd_scratch, sizeof(httpd_scratch), &used,
                     "<!-- AmiNetXDuo HTTP: GET/PUT paths; OPTIONS/PROPFIND WebDAV. "
                     "Mounted volumes appear as /Volume/file. No authentication.\n");
+                ok = ok && hs_append(httpd_scratch, sizeof(httpd_scratch),
+                    &used, "GET /api: every endpoint, key=value; /api.json.\n");
                 if (ok && httpd_files_page[0] != '\0')
                     ok = hs_append(httpd_scratch, sizeof(httpd_scratch), &used,
                         "GET /files: browser file manager.\n");
@@ -2634,7 +2704,8 @@ static VOID httpd_do_get(HttpConn *c)
                         "ku RAW QUAL / refresh. One session.\n");
                 if (ok)
                     ok = hs_append(httpd_scratch, sizeof(httpd_scratch), &used,
-                                   "-->\n");
+                                   "-->\n<p><a href=\"/api\">/api</a>: "
+                                   "the endpoints for scripts.</p>\n");
             }
 
             if (ok)
@@ -3987,6 +4058,18 @@ static VOID httpd_do_unlock(HttpConn *c)
     httpd_empty(c, 204);
 }
 
+static BOOL httpd_agent_on(int route);
+static VOID httpd_do_agent(HttpConn *c);
+static BOOL httpd_begin_post(HttpConn *c);
+static VOID httpd_sink_agent(HttpConn *c, const UBYTE *data, LONG len);
+
+/* Only reached for an endpoint: httpd_dispatch() sends those to
+   httpd_do_agent() first, and begin() refused every other POST. */
+static VOID httpd_do_post(HttpConn *c)
+{
+    httpd_do_agent(c);
+}
+
 /* The table.  The Allow header is generated from it, so the two cannot
    disagree. */
 static const HttpMethod httpd_methods[] =
@@ -4022,6 +4105,10 @@ static const HttpMethod httpd_methods[] =
       httpd_sink_xml, NULL },
     { "UNLOCK",   HTTPD_M_UNLOCK,   HTTPD_F_WRITE, httpd_do_unlock,  NULL,
       NULL },
+    /* The endpoints at /api only; anywhere else it is refused in begin(),
+       before the body is read. */
+    { "POST",     HTTPD_M_POST,     HTTPD_F_BODY, httpd_do_post,
+      httpd_sink_agent, httpd_begin_post },
     { NULL,       HTTPD_M_UNKNOWN,  0,             NULL,             NULL,
       NULL }
 };
@@ -4226,6 +4313,48 @@ static BOOL httpd_parse(HttpConn *c, ULONG headlen)
         c->path.path[0] = '\0';
         c->path.name[0] = '\0';
         return TRUE;
+    }
+
+    /* The endpoints /api lists, each only when its switch is on: off, the
+       name is a file or a drawer like any other. */
+    {
+        ULONG id = 0;
+        int   route = http_agent_route(httpd_target, &id);
+
+        if (route != HTTP_AGENT_NONE &&
+            httpd_agent_on((route == HTTP_AGENT_BAD_JOB) ? HTTP_AGENT_JOB
+                                                         : route))
+        {
+            const char *q = http_agent_query(httpd_target);
+            ULONG       n = 0;
+
+            if (hs_len(q) >= (ULONG)HTTPD_AGENT_Q_MAX)
+            {
+                httpd_error(c, 414, "the query is too long");
+                return FALSE;
+            }
+
+            c->areq = (HttpAgentReq *)ami_alloc(sizeof(*c->areq));
+            if (c->areq == NULL)
+            {
+                httpd_error(c, 503, "no memory for the request");
+                return FALSE;
+            }
+            hs_copy(c->areq->query, sizeof(c->areq->query), q);
+
+            c->agent    = (UBYTE)route;
+            c->agent_id = id;
+            while (httpd_target[n] != '\0' && httpd_target[n] != '?' &&
+                   n < sizeof(c->path.url) - 1)
+            {
+                c->path.url[n] = httpd_target[n];
+                n++;
+            }
+            c->path.url[n]  = '\0';
+            c->path.path[0] = '\0';
+            c->path.name[0] = '\0';
+            return TRUE;
+        }
     }
 
     why = httpd_resolve_path(httpd_target, &c->path);
@@ -4576,10 +4705,1601 @@ static VOID httpd_iperf_slice(HttpConn *c)
     httpd_log_status(c);
 }
 
+/* ----------------------------------------------------------------- agent --- */
+
+/* The plain-HTTP control endpoints: /api lists them, httpagent.c decides what
+   a request to one of them means, httpjob.c runs commands and httpfb.c reads
+   and drives the screen.  Every answer here is key=value text unless the
+   endpoint's row in the table says otherwise, and so is every refusal. */
+
+#define HTTPD_RUN_TIMEOUT_DEF   60UL
+#define HTTPD_RUN_TIMEOUT_MAX   3600UL
+#define HTTPD_TASKS_MAX         96UL
+
+/* Which switches are on, as http_agent_enabled() reads them. */
+static unsigned int httpd_agent_have(VOID)
+{
+    unsigned int have = 0;
+
+    if (httpd_term_page[0] != '\0')
+        have |= HTTP_AGENT_T;
+    if (httpd_console_page[0] != '\0')
+        have |= HTTP_AGENT_C;
+    if (httpd_files_page[0] != '\0')
+        have |= HTTP_AGENT_F;
+
+    return have;
+}
+
+static BOOL httpd_agent_on(int route)
+{
+    const HttpAgentEndpoint *e;
+    ULONG                    i;
+
+    for (i = 0; (e = http_agent_endpoint(i)) != NULL; i++)
+        if (e->route == route)
+            return (BOOL)http_agent_enabled(e, httpd_agent_have());
+
+    return FALSE;
+}
+
+/* The buffer a long answer is built in: the connection's file buffer, which a
+   connection that serves files has already. */
+static char *httpd_agent_buf(HttpConn *c)
+{
+    if (c->fbuf == NULL)
+        c->fbuf = (UBYTE *)ami_alloc(HTTPD_FILE_BUF);
+
+    return (char *)c->fbuf;
+}
+
+static VOID httpd_header_long(HttpConn *c, const char *name, LONG value)
+{
+    httpd_out(c, name);
+    httpd_out(c, ": ");
+    if (value < 0L)
+    {
+        httpd_out(c, "-");
+        value = -value;
+    }
+    httpd_out_num(c, (ULONG)value);
+    httpd_out(c, "\r\n");
+}
+
+/* A small key=value answer, from httpd_page. */
+static VOID httpd_agent_text(HttpConn *c, ULONG status, const char *body)
+{
+    httpd_header(c, "Cache-Control", "no-store");
+    httpd_body_text(c, "text/plain; charset=utf-8", body);
+    (VOID)status;
+}
+
+static VOID httpd_agent_fail(HttpConn *c, ULONG status, const char *why)
+{
+    ULONG used = 0;
+
+    httpd_page[0] = '\0';
+    (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "error", why);
+    if (status == 404 || status == 405)
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "api",
+                            "/api");
+
+    httpd_begin(c, status);
+    /* Every 503 here is a moment: a job slot, a picture, memory. */
+    if (status == 503)
+        httpd_header(c, "Retry-After", "2");
+    if (status == 405)
+    {
+        char allow[96];
+
+        if (http_agent_allow_list(c->agent, allow, sizeof(allow)))
+            httpd_header(c, "Allow", allow);
+    }
+    httpd_agent_text(c, status, httpd_page);
+}
+
+/* A long answer already in fbuf[0..len). */
+static VOID httpd_agent_mem(HttpConn *c, ULONG status, const char *type,
+                            ULONG len)
+{
+    httpd_begin(c, status);
+    httpd_header(c, "Cache-Control", "no-store");
+    httpd_header(c, "Content-Type", type);
+    httpd_header_num(c, "Content-Length", len);
+    httpd_finish_head(c);
+    c->producer  = PROD_MEM;
+    c->file_left = len;
+}
+
+/* A parameter from the query, or from a form body when the query lacks it. */
+static int httpd_agent_param(HttpConn *c, const char *name, char *out,
+                             ULONG cap)
+{
+    int got = http_agent_param(c->areq->query, name, out, cap);
+
+    if (got == 0 && c->areq->len > 0)
+        got = http_agent_param(c->areq->body, name, out, cap);
+
+    return got;
+}
+
+/* POST: the endpoints only.  The body is held, at most HTTPD_AGENT_BODY_MAX
+   bytes; longer is a 413 at dispatch, not a cut command line. */
+static BOOL httpd_begin_post(HttpConn *c)
+{
+    if (c->agent == 0 || c->areq == NULL)
+    {
+        httpd_error(c, 405, "POST is for the endpoints listed at /api");
+        return FALSE;
+    }
+
+    /* /run?cmd=<line>: the body is the command's input, written to a file as
+       it arrives exactly as a PUT's is, and abandoned the same way. */
+    if (c->agent == HTTP_AGENT_RUN &&
+        http_agent_param(c->areq->query, "cmd", httpd_value,
+                         sizeof(httpd_value)) > 0)
+    {
+        static ULONG serial;
+        ULONG        k = 0;
+
+        c->put_temp[0] = '\0';
+        (VOID)hs_append(c->put_temp, sizeof(c->put_temp), &k, "T:httpd-in-");
+        (VOID)hs_append_num(c->put_temp, sizeof(c->put_temp), &k,
+                            (ULONG)FindTask(NULL));
+        (VOID)hs_append(c->put_temp, sizeof(c->put_temp), &k, "-");
+        (VOID)hs_append_num(c->put_temp, sizeof(c->put_temp), &k, ++serial);
+
+        c->put = Open((CONST_STRPTR)c->put_temp, MODE_NEWFILE);
+        if (c->put == (BPTR)0)
+        {
+            c->put_temp[0] = '\0';
+            httpd_agent_fail(c, 503, "cannot open an input file in T:");
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
+static VOID httpd_sink_agent(HttpConn *c, const UBYTE *data, LONG len)
+{
+    HttpAgentReq *r = c->areq;
+
+    if (r == NULL || len <= 0)
+        return;
+
+    if (c->put != (BPTR)0)
+    {
+        if (c->put_err == 0 && Write(c->put, (APTR)data, len) != len)
+            c->put_err = IoErr();
+        return;
+    }
+
+    if ((ULONG)r->len + (ULONG)len > (ULONG)HTTPD_AGENT_BODY_MAX)
+    {
+        r->over = 1;
+        return;
+    }
+
+    CopyMem((APTR)data, (APTR)&r->body[r->len], (ULONG)len);
+    r->len = (UWORD)(r->len + (UWORD)len);
+    r->body[r->len] = '\0';
+}
+
+/* ------------------------------------------------------------- /api, /info */
+
+static VOID httpd_agent_api(HttpConn *c, BOOL json)
+{
+    char  *buf = httpd_agent_buf(c);
+    ULONG  len;
+
+    if (buf == NULL)
+    {
+        httpd_agent_fail(c, 503, "no memory");
+        return;
+    }
+
+    len = http_agent_api(buf, HTTPD_FILE_BUF, json ? 1 : 0,
+                         httpd_agent_have(),
+                         AMINETXDUO_VERSION " " AMINETXDUO_VERSION_HASH,
+                         c->head.host);
+    if (len == 0UL)
+    {
+        httpd_agent_fail(c, 500, "the list did not fit");
+        return;
+    }
+
+    httpd_agent_mem(c, 200, json ? "application/json"
+                                 : "text/plain; charset=utf-8", len);
+}
+
+#define HTTPD_AFB_68060     7
+
+static const char *httpd_cpu(UWORD attn)
+{
+    if (attn & (1U << HTTPD_AFB_68060)) return "68060";
+    if (attn & AFF_68040) return "68040";
+    if (attn & AFF_68030) return "68030";
+    if (attn & AFF_68020) return "68020";
+    if (attn & AFF_68010) return "68010";
+    return "68000";
+}
+
+static const char *httpd_fpu(UWORD attn)
+{
+    if (attn & AFF_FPU40)
+        return (attn & (1U << HTTPD_AFB_68060)) ? "68060" : "68040";
+    if (attn & AFF_68882) return "68882";
+    if (attn & AFF_68881) return "68881";
+    return "none";
+}
+
+/* "v.r" */
+static BOOL httpd_kv_ver(char *b, ULONG cap, ULONG *u, const char *key,
+                         ULONG v, ULONG r)
+{
+    char  text[24];
+    ULONG n = 0;
+
+    text[0] = '\0';
+    (VOID)hs_append_num(text, sizeof(text), &n, v);
+    (VOID)hs_append(text, sizeof(text), &n, ".");
+    (VOID)hs_append_num(text, sizeof(text), &n, r);
+
+    return (BOOL)http_agent_kv(b, cap, u, key, text);
+}
+
+/* A library's lib_IdString, without its line end, copied under Forbid(). */
+static VOID httpd_idstring(struct Library *lib, char *out, ULONG cap)
+{
+    const char *id = (lib != NULL) ? (const char *)lib->lib_IdString : NULL;
+    ULONG       i = 0;
+
+    if (id != NULL)
+        for (; i + 1UL < cap && id[i] != '\0' && id[i] != '\r' &&
+               id[i] != '\n'; i++)
+            out[i] = id[i];
+    out[i] = '\0';
+}
+
+static ULONG httpd_uptime(VOID)
+{
+    struct EClockVal ev;
+    ULONG            hz, q, r, hr;
+
+    (VOID)ami_millis();                 /* opens timer.device */
+    if (TimerBase == NULL)
+        return 0;
+
+    hz = ReadEClock(&ev);
+    if (hz == 0UL)
+        return 0;
+
+    /* hi * 2^32 + lo over hz, in 32 bits: good for a year of uptime. */
+    q  = 0xffffffffUL / hz;
+    r  = 0xffffffffUL % hz + 1UL;
+    hr = ev.ev_hi * r;
+
+    return ev.ev_hi * q + hr / hz + ev.ev_lo / hz +
+           (hr % hz + ev.ev_lo % hz) / hz;
+}
+
+static const char *httpd_screen_kind(UBYTE format, UWORD depth)
+{
+    switch (format)
+    {
+        case RFB_FMT_HAM6:  return "ham6";
+        case RFB_FMT_HAM8:  return "ham8";
+        case RFB_FMT_EHB:   return "ehb";
+        case RFB_FMT_CLUT8: return "rtg-clut";
+        case RFB_FMT_RGB565:return "rtg-truecolour";
+        default:            return (depth > 0) ? "planar" : "none";
+    }
+}
+
+static HttpConn *httpd_png_owner;
+
+static VOID httpd_agent_info(HttpConn *c)
+{
+    typedef struct { NetStatusHeader h;
+                     NetStatusInterface e[NX_MAX_PHYSICAL_INTERFACES]; } Ifs;
+    char          *b = httpd_agent_buf(c);
+    ULONG          cap = HTTPD_FILE_BUF;
+    ULONG          u = 0;
+    char           text[96];
+    char           key[NETSTATUS_NAME_LEN + 24];
+    struct Library *lib;
+    ULONG          wv = 0, wr = 0;
+    BOOL           wb = FALSE;
+    UWORD          attn = SysBase->AttnFlags;
+    Ifs           *ifs;
+    LONG           n, i;
+
+    if (b == NULL)
+    {
+        httpd_agent_fail(c, 503, "no memory");
+        return;
+    }
+    b[0] = '\0';
+
+    (VOID)http_agent_kv(b, cap, &u, "api", "/api");
+    (VOID)http_agent_kv(b, cap, &u, "server", "httpd");
+    (VOID)http_agent_kv(b, cap, &u, "version", AMINETXDUO_VERSION);
+    (VOID)http_agent_kv(b, cap, &u, "build", AMINETXDUO_VERSION_HASH);
+
+    Forbid();
+    httpd_idstring(httpd_sb, text, sizeof(text));
+    Permit();
+    (VOID)http_agent_kv(b, cap, &u, "bsdsocket", text);
+    (VOID)httpd_kv_ver(b, cap, &u, "bsdsocket.version", httpd_sb->lib_Version,
+                       httpd_sb->lib_Revision);
+    (VOID)httpd_kv_ver(b, cap, &u, "kickstart", SysBase->LibNode.lib_Version,
+                       SysBase->SoftVer);
+    (VOID)httpd_kv_ver(b, cap, &u, "exec", SysBase->LibNode.lib_Version,
+                       SysBase->LibNode.lib_Revision);
+
+    /* Only when something has loaded it already: opening it reads LIBS:. */
+    Forbid();
+    lib = (struct Library *)FindName(&SysBase->LibList,
+                                     (CONST_STRPTR)"version.library");
+    if (lib != NULL)
+    {
+        wv = lib->lib_Version;
+        wr = lib->lib_Revision;
+        wb = TRUE;
+    }
+    Permit();
+    if (wb)
+        (VOID)httpd_kv_ver(b, cap, &u, "workbench", wv, wr);
+    else
+        (VOID)http_agent_kv(b, cap, &u, "workbench", "unknown");
+
+    (VOID)http_agent_kv(b, cap, &u, "cpu", httpd_cpu(attn));
+    (VOID)http_agent_kv(b, cap, &u, "fpu", httpd_fpu(attn));
+    (VOID)http_agent_kv_num(b, cap, &u, "chip_free", AvailMem(MEMF_CHIP));
+    (VOID)http_agent_kv_num(b, cap, &u, "chip_largest",
+                            AvailMem(MEMF_CHIP | MEMF_LARGEST));
+    (VOID)http_agent_kv_num(b, cap, &u, "fast_free", AvailMem(MEMF_FAST));
+    (VOID)http_agent_kv_num(b, cap, &u, "fast_largest",
+                            AvailMem(MEMF_FAST | MEMF_LARGEST));
+    (VOID)http_agent_kv_num(b, cap, &u, "uptime_s", httpd_uptime());
+
+    /* Emu68 publishes its device tree as a resource; nothing else does. */
+    Forbid();
+    lib = (struct Library *)OpenResource((CONST_STRPTR)"devicetree.resource");
+    httpd_idstring(lib, text, sizeof(text));
+    Permit();
+    (VOID)http_agent_kv(b, cap, &u, "emu68", (lib != NULL) ? "yes" : "no");
+    if (lib != NULL)
+    {
+        (VOID)http_agent_kv(b, cap, &u, "emu68.devicetree", text);
+        (VOID)httpd_kv_ver(b, cap, &u, "emu68.devicetree.version",
+                           lib->lib_Version, lib->lib_Revision);
+    }
+
+    /* Not while a picture is being taken: that holds the same state. */
+    if (httpd_png_owner == NULL)
+    {
+        HttpFbShot s;
+
+        if (http_fb_shot_begin(&s))
+        {
+            (VOID)http_agent_kv_num(b, cap, &u, "screen.width", s.width);
+            (VOID)http_agent_kv_num(b, cap, &u, "screen.height", s.height);
+            (VOID)http_agent_kv_num(b, cap, &u, "screen.depth", s.depth);
+            (VOID)http_agent_kv(b, cap, &u, "screen.format",
+                                httpd_screen_kind(s.format, s.depth));
+        }
+        else
+        {
+            (VOID)http_agent_kv(b, cap, &u, "screen", http_fb_fault());
+        }
+        http_fb_shot_end();
+    }
+
+    {
+        ULONG live = 0;
+        HttpJob *j;
+
+        for (i = 0; (j = http_job_at((ULONG)i)) != NULL; i++)
+            if (j->clock.state == HTTP_JOB_RUNNING)
+                live++;
+        (VOID)http_agent_kv_num(b, cap, &u, "jobs.running", live);
+    }
+
+    ifs = (Ifs *)ami_alloc(sizeof(*ifs));
+    n = (ifs != NULL) ? tool_netstatus_query(httpd_sb, NETSTATUS_INTERFACES,
+                                              ifs, sizeof(*ifs),
+                                              sizeof(NetStatusInterface))
+                      : -1L;
+    if (n < 0)
+        (VOID)http_agent_kv(b, cap, &u, "interfaces", "unknown");
+    else
+        (VOID)http_agent_kv_num(b, cap, &u, "interfaces", (ULONG)n);
+
+    for (i = 0; i < n && i < (LONG)NX_MAX_PHYSICAL_INTERFACES; i++)
+    {
+        const NetStatusInterface *e = &ifs->e[i];
+        ToolAddr a;
+        ULONG    k = 0;
+
+        key[0] = '\0';
+        (VOID)hs_append(key, sizeof(key), &k, "if.");
+        if (e->nsi_Name[0] != '\0')
+        {
+            char name[NETSTATUS_NAME_LEN + 1];
+
+            tool_copy_string(name, sizeof(name), e->nsi_Name);
+            (VOID)hs_append(key, sizeof(key), &k, name);
+        }
+        else
+        {
+            (VOID)hs_append(key, sizeof(key), &k, "if");
+            (VOID)hs_append_num(key, sizeof(key), &k, e->nsi_Index);
+        }
+
+        tool_addr_v4(&a, e->nsi_Address);
+        tool_addr_text(httpd_sb, &a, text, sizeof(text));
+        (VOID)hs_append(key, sizeof(key), &k, ".address");
+        (VOID)http_agent_kv(b, cap, &u, key, text);
+        key[k - 8] = '\0';
+        k -= 8;
+        (VOID)hs_append(key, sizeof(key), &k, ".link");
+        (VOID)http_agent_kv(b, cap, &u, key,
+                            (e->nsi_Flags & NETSTATUS_IF_LINKUP) ? "up" : "down");
+        key[k - 5] = '\0';
+        k -= 5;
+        (VOID)hs_append(key, sizeof(key), &k, ".online");
+        (VOID)http_agent_kv(b, cap, &u, key,
+                            (e->nsi_Flags & NETSTATUS_IF_ONLINE) ? "yes" : "no");
+    }
+    ami_free(ifs);
+
+    httpd_agent_mem(c, 200, "text/plain; charset=utf-8", u);
+}
+
+/* ---------------------------------------------------------------- /screen */
+
+static HttpPng     httpd_png;
+static HttpFbShot  httpd_shot;
+static UBYTE      *httpd_png_rows;
+static ULONG       httpd_png_row_bytes;
+static UWORD       httpd_png_band;
+static UWORD       httpd_png_y;
+static UBYTE       httpd_png_bits;
+static UBYTE       httpd_png_stage;
+
+static VOID httpd_png_release(HttpConn *c)
+{
+    if (httpd_png_owner != c)
+        return;
+
+    http_fb_shot_end();
+    ami_free(httpd_png_rows);
+    httpd_png_rows  = NULL;
+    httpd_png_owner = NULL;
+}
+
+static VOID httpd_agent_screen(HttpConn *c)
+{
+    ULONG size;
+    ULONG row_max;
+    char  shape[40];
+    ULONG k = 0;
+
+    if (httpd_png_owner != NULL)
+    {
+        httpd_agent_fail(c, 503, "another picture is being taken");
+        return;
+    }
+
+    if (httpd_agent_buf(c) == NULL)
+    {
+        httpd_agent_fail(c, 503, "no memory");
+        return;
+    }
+
+    if (!http_fb_shot_begin(&httpd_shot))
+    {
+        http_fb_shot_end();
+        httpd_agent_fail(c, 503, http_fb_fault());
+        return;
+    }
+
+    httpd_png_bits = (httpd_shot.type == HTTP_FB_SHOT_RGB)
+                         ? 8 : http_png_bits_for(httpd_shot.colours);
+    size = http_png_size(httpd_shot.width, httpd_shot.height, httpd_shot.type,
+                         httpd_png_bits, httpd_shot.colours);
+    httpd_png_row_bytes = (httpd_shot.type == HTTP_FB_SHOT_RGB)
+        ? (ULONG)httpd_shot.width * 3UL
+        : ((ULONG)httpd_shot.width * httpd_png_bits + 7UL) / 8UL;
+
+    /* As many rows a pass as their PNG fits in the file buffer beside the
+       head and the tail, which a pass can also carry. */
+    row_max = httpd_png_row_bytes + 1UL +
+              5UL * ((httpd_png_row_bytes + 1UL) / 65535UL + 2UL);
+    httpd_png_band = (UWORD)((HTTPD_FILE_BUF - HTTP_PNG_HEAD_MAX -
+                              HTTP_PNG_TAIL) / row_max);
+    if (httpd_png_band > httpd_shot.height)
+        httpd_png_band = httpd_shot.height;
+
+    httpd_png_rows = (httpd_png_band > 0)
+        ? (UBYTE *)ami_alloc(httpd_png_row_bytes * httpd_png_band) : NULL;
+    if (size == 0UL || httpd_png_rows == NULL)
+    {
+        http_fb_shot_end();
+        ami_free(httpd_png_rows);
+        httpd_png_rows = NULL;
+        httpd_agent_fail(c, 503, (size == 0UL) ? "this screen has no PNG shape"
+                                               : "no memory for the rows");
+        return;
+    }
+
+    httpd_png_owner = c;
+    httpd_png_y     = 0;
+    httpd_png_stage = 0;
+
+    (VOID)hs_append_num(shape, sizeof(shape), &k, httpd_shot.width);
+    (VOID)hs_append(shape, sizeof(shape), &k, "x");
+    (VOID)hs_append_num(shape, sizeof(shape), &k, httpd_shot.height);
+    (VOID)hs_append(shape, sizeof(shape), &k, "x");
+    (VOID)hs_append_num(shape, sizeof(shape), &k, httpd_shot.depth);
+
+    httpd_begin(c, 200);
+    httpd_header(c, "Cache-Control", "no-store");
+    httpd_header(c, "Content-Type", "image/png");
+    httpd_header(c, "X-Amiga-Screen", shape);
+    httpd_header_num(c, "Content-Length", size);
+    httpd_finish_head(c);
+
+    if (c->head_only)
+    {
+        httpd_png_release(c);
+        c->producer = PROD_NONE;
+        return;
+    }
+
+    c->producer = PROD_PNG;
+}
+
+/* The next piece of the picture into fbuf.  FALSE when it is all sent, or
+   when the screen changed under it: the length is promised, so the only
+   honest end then is to close. */
+static BOOL httpd_produce_png(HttpConn *c)
+{
+    UBYTE *o = c->fbuf;
+    ULONG  n = 0;
+
+    if (httpd_png_owner != c || o == NULL)
+        return FALSE;
+
+    if (httpd_png_stage == 0)
+    {
+        n = http_png_begin(&httpd_png, httpd_shot.width, httpd_shot.height,
+                           httpd_shot.type, httpd_png_bits, httpd_shot.pal,
+                           httpd_shot.colours, o);
+        httpd_png_stage = 1;
+    }
+
+    if (httpd_png_stage == 1)
+    {
+        UWORD rows = httpd_png_band;
+        UWORD i;
+
+        if (rows > (UWORD)(httpd_shot.height - httpd_png_y))
+            rows = (UWORD)(httpd_shot.height - httpd_png_y);
+
+        if (!http_fb_shot_rows(httpd_png_y, rows, httpd_png_rows,
+                               httpd_png_row_bytes, httpd_png_bits))
+        {
+            httpd_log(c, "screen.png stopped: %s", (LONG)http_fb_fault(), 0);
+            httpd_png_release(c);
+            c->head.keepalive = 0;
+            return FALSE;
+        }
+
+        for (i = 0; i < rows; i++)
+            n += http_png_row(&httpd_png,
+                              httpd_png_rows + (ULONG)i * httpd_png_row_bytes,
+                              o + n);
+        httpd_png_y = (UWORD)(httpd_png_y + rows);
+        if (httpd_png_y >= httpd_shot.height)
+            httpd_png_stage = 2;
+    }
+
+    if (httpd_png_stage == 2)
+    {
+        n += http_png_end(&httpd_png, o + n);
+        httpd_png_release(c);
+    }
+
+    if (n == 0UL)
+        return FALSE;
+
+    c->out_in_fbuf = 1;
+    c->out_len     = n;
+    return TRUE;
+}
+
+/* ----------------------------------------------------------------- /input */
+
+static VOID httpd_agent_input(HttpConn *c)
+{
+    /* The escape scratch, free inside one dispatch, and 2 KB or more. */
+    char        *v = httpd_escape;
+    ULONG        events = 0;
+    BOOL         any = FALSE;
+    int          got;
+    ULONG        used = 0;
+
+    if (!http_fb_input_ready())
+    {
+        httpd_agent_fail(c, 503, "input.device is not open");
+        return;
+    }
+
+    got = httpd_agent_param(c, "click", v, HTTPD_AGENT_BODY_MAX + 1);
+    if (got != 0)
+    {
+        long x = 0, y = 0;
+        char b[8];
+        BOOL right = FALSE;
+
+        if (got < 0 || !http_agent_click(v, &x, &y))
+        {
+            httpd_agent_fail(c, 400, "click= takes x,y in screen pixels");
+            return;
+        }
+        if (httpd_agent_param(c, "button", b, sizeof(b)) > 0)
+        {
+            if (hs_equal(b, "right"))
+                right = TRUE;
+            else if (!hs_equal(b, "left"))
+            {
+                httpd_agent_fail(c, 400, "button= is left or right");
+                return;
+            }
+        }
+        if (!http_fb_input_click((LONG)x, (LONG)y, right))
+        {
+            httpd_agent_fail(c, 503, "there is no screen");
+            return;
+        }
+        events += 2;
+        any = TRUE;
+    }
+
+    got = httpd_agent_param(c, "type", v, HTTPD_AGENT_BODY_MAX + 1);
+    if (got != 0)
+    {
+        size_t len = 0;
+        LONG   k;
+
+        if (got < 0 ||
+            txt_utf8_to_local_exact(http_path_get_codeset(), (const uint8_t *)v,
+                                    hs_len(v), (uint8_t *)v,
+                                    HTTPD_AGENT_BODY_MAX + 1, &len) != TXT_OK)
+        {
+            httpd_agent_fail(c, 400, "type= is not text this machine has");
+            return;
+        }
+        k = http_fb_input_text(v, (ULONG)len, 0);
+        if (k < 0)
+        {
+            httpd_agent_fail(c, 400, "a character of type= has no key");
+            return;
+        }
+        events += (ULONG)k;
+        any = TRUE;
+    }
+
+    got = httpd_agent_param(c, "key", v, HTTPD_AGENT_BODY_MAX + 1);
+    if (got != 0)
+    {
+        HttpAgentKey k;
+
+        if (got < 0 || !http_agent_key(v, &k))
+        {
+            httpd_agent_fail(c, 400, "key= is not a key name (see /api)");
+            return;
+        }
+        if (k.ch != 0)
+        {
+            if (http_fb_input_text(&k.ch, 1, k.qual) < 0)
+            {
+                httpd_agent_fail(c, 400, "that key is not on this keymap");
+                return;
+            }
+        }
+        else
+        {
+            http_fb_input_key(k.raw, k.qual);
+        }
+        events++;
+        any = TRUE;
+    }
+
+    if (!any)
+    {
+        httpd_agent_fail(c, 400, "give click=, type= or key=");
+        return;
+    }
+
+    httpd_page[0] = '\0';
+    (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "input", "ok");
+    (VOID)http_agent_kv_num(httpd_page, sizeof(httpd_page), &used, "events",
+                            events);
+    httpd_begin(c, 200);
+    httpd_agent_text(c, 200, httpd_page);
+}
+
+/* ------------------------------------------------------------- /run, /jobs */
+
+static VOID httpd_job_headers(HttpConn *c, const HttpJob *j)
+{
+    httpd_header_num(c, "X-Amiga-Job", j->id);
+    httpd_header(c, "X-Amiga-State", http_agent_state_name(j->clock.state));
+    if (j->fin)
+        httpd_header_long(c, "X-Amiga-RC", j->rc);
+    httpd_header_num(c, "X-Amiga-Seconds", http_job_seconds(j));
+}
+
+/* The job's output so far, as UTF-8, as the body. */
+static VOID httpd_job_answer(HttpConn *c, HttpJob *j)
+{
+    httpd_begin(c, 200);
+    httpd_header(c, "Cache-Control", "no-store");
+    httpd_job_headers(c, j);
+    httpd_header(c, "Content-Type", "text/plain; charset=utf-8");
+
+    if (!c->job_held)
+    {
+        http_job_hold(j);
+        c->job_held = 1;
+        c->job_id   = j->id;
+    }
+
+    if (httpd_agent_buf(c) != NULL && !c->head_only)
+        c->file = Open((CONST_STRPTR)j->file, MODE_OLDFILE);
+
+    if (c->file == (BPTR)0)
+    {
+        httpd_header_num(c, "Content-Length", 0);
+        httpd_finish_head(c);
+        c->producer = PROD_NONE;
+        return;
+    }
+
+    c->producer = PROD_JOB;
+    httpd_begin_stream(c);
+}
+
+/* Where in fbuf the raw output is read, and how much.  The UTF-8 written in
+   front of it grows at most three bytes a byte, which stays behind the read
+   cursor for any read of this size. */
+#define HTTPD_JOB_RAW_AT    24576UL
+#define HTTPD_JOB_RAW_MAX   8000L
+
+static BOOL httpd_produce_job(HttpConn *c)
+{
+    static const char hex[] = "0123456789abcdef";
+    UBYTE  *o = c->fbuf;
+    LONG    got;
+    size_t  n;
+    ULONG   at;
+    ULONG   v;
+    BOOL    settled;
+    char    last[48];
+
+    if (o == NULL)
+        return FALSE;
+
+    if (c->file == (BPTR)0)
+        return FALSE;                   /* the end has been sent           */
+
+    /* Settled BEFORE the read: a job is settled only after its runner has
+       closed the output, so an empty read after that is the true end. */
+    {
+        HttpJob *j = http_job_find(c->job_id);
+
+        settled = (BOOL)(j == NULL || j->clock.state != HTTP_JOB_RUNNING);
+        if (c->job_follow && j != NULL && settled)
+        {
+            ULONG k = 0;
+            LONG  rc = j->fin ? j->rc : -1L;
+
+            /* The last line of a stream: RS, then key=value.  A client
+               strips it and exits with the RC. */
+            last[0] = '\0';
+            (VOID)hs_append(last, sizeof(last), &k, "\036rc=");
+            if (rc < 0L)
+            {
+                (VOID)hs_append(last, sizeof(last), &k, "-");
+                rc = -rc;
+            }
+            (VOID)hs_append_num(last, sizeof(last), &k, (ULONG)rc);
+            (VOID)hs_append(last, sizeof(last), &k, " state=");
+            (VOID)hs_append(last, sizeof(last), &k,
+                            http_agent_state_name(j->clock.state));
+            (VOID)hs_append(last, sizeof(last), &k, "\n");
+        }
+    }
+
+    got = Read(c->file, (APTR)(o + HTTPD_JOB_RAW_AT), HTTPD_JOB_RAW_MAX);
+    if (got <= 0)
+    {
+        if (c->job_follow && !settled)
+        {
+            c->job_wait = 1;
+            return FALSE;
+        }
+
+        Close(c->file);
+        c->file = (BPTR)0;
+
+        n = 0;
+        if (c->job_follow && last[0] != '\0')
+        {
+            n = hs_len(last);
+            CopyMem((APTR)last, (APTR)(o + 8), n);
+        }
+
+        if (!c->chunked)
+        {
+            if (n == 0)
+                return FALSE;
+            c->out_in_fbuf = 1;
+            c->out_sent    = 8;
+            c->out_len     = 8UL + (ULONG)n;
+            return TRUE;
+        }
+
+        /* The status line as a chunk of its own, then the last chunk. */
+        at = 8;
+        v  = 8UL + (ULONG)n;
+        if (n > 0)
+        {
+            ULONG z = (ULONG)n;
+
+            o[--at] = '\n';
+            o[--at] = '\r';
+            do
+            {
+                o[--at] = (UBYTE)hex[z & 15UL];
+                z >>= 4;
+            } while (z != 0UL);
+            o[v++] = '\r';
+            o[v++] = '\n';
+        }
+        CopyMem((APTR)"0\r\n\r\n", (APTR)(o + v), 5);
+        c->out_in_fbuf = 1;
+        c->out_sent    = at;
+        c->out_len     = v + 5UL;
+        return TRUE;
+    }
+
+    n = txt_local_to_utf8_str(http_path_get_codeset(), o + HTTPD_JOB_RAW_AT,
+                              (size_t)got, o + 8, HTTPD_JOB_RAW_AT - 16UL,
+                              NULL);
+
+    if (!c->chunked)
+    {
+        c->out_in_fbuf = 1;
+        c->out_sent    = 8;
+        c->out_len     = 8UL + (ULONG)n;
+        return TRUE;
+    }
+
+    /* The chunk size written backwards in front of the data. */
+    at = 8;
+    o[--at] = '\n';
+    o[--at] = '\r';
+    v = (ULONG)n;
+    do
+    {
+        o[--at] = (UBYTE)hex[v & 15UL];
+        v >>= 4;
+    } while (v != 0UL);
+
+    o[8 + n]     = '\r';
+    o[8 + n + 1] = '\n';
+    c->out_in_fbuf = 1;
+    c->out_sent    = at;
+    c->out_len     = 8UL + (ULONG)n + 2UL;
+    return TRUE;
+}
+
+static VOID httpd_agent_run(HttpConn *c)
+{
+    char        *cmd = c->areq->body;
+    const char  *why = NULL;
+    ULONG        status = 503;
+    ULONG        timeout = HTTPD_RUN_TIMEOUT_DEF;
+    ULONG        detach = 0;
+    ULONG        stream = 0;
+    const char  *infile = NULL;
+    size_t       len = 0;
+    BPTR         dir = (BPTR)0;
+    HttpJob     *j;
+    int          got;
+
+    if (http_agent_number(c->areq->query, "timeout", HTTPD_RUN_TIMEOUT_MAX,
+                          &timeout) < 0)
+    {
+        httpd_agent_fail(c, 400, "timeout= is whole seconds, 0 to 3600");
+        return;
+    }
+    if (http_agent_number(c->areq->query, "detach", 1, &detach) < 0 ||
+        http_agent_number(c->areq->query, "stream", 1, &stream) < 0)
+    {
+        httpd_agent_fail(c, 400, "detach= and stream= are 0 or 1");
+        return;
+    }
+
+    /* ?cmd= carries the line and the body was the input: see begin. */
+    if (c->put_temp[0] != '\0')
+    {
+        if (c->put != (BPTR)0)
+        {
+            Close(c->put);
+            c->put = (BPTR)0;
+        }
+        if (c->put_err != 0)
+        {
+            httpd_agent_fail(c, 507, "the input did not fit in T:");
+            return;
+        }
+        if (http_agent_param(c->areq->query, "cmd", cmd,
+                             HTTPD_AGENT_BODY_MAX + 1) <= 0)
+        {
+            httpd_agent_fail(c, 400, "cmd= is not a command line");
+            return;
+        }
+        c->areq->len = (UWORD)hs_len(cmd);
+        infile = c->put_temp;
+    }
+
+    /* One line: a trailing line end from `echo` or a file is not part of it,
+       and one inside it would be a second command. */
+    while (c->areq->len > 0 && (cmd[c->areq->len - 1] == '\n' ||
+                                cmd[c->areq->len - 1] == '\r'))
+        cmd[--c->areq->len] = '\0';
+
+    if (txt_utf8_to_local_exact(http_path_get_codeset(), (const uint8_t *)cmd,
+                                c->areq->len, (uint8_t *)cmd,
+                                HTTPD_AGENT_BODY_MAX + 1, &len) != TXT_OK)
+    {
+        httpd_agent_fail(c, 400, "the command is not text this machine has");
+        return;
+    }
+    cmd[len] = '\0';
+    for (got = 0; (size_t)got < len; got++)
+        if (cmd[got] == '\n' || cmd[got] == '\r')
+        {
+            httpd_agent_fail(c, 400, "one command line, no line breaks");
+            return;
+        }
+
+    got = http_agent_param(c->areq->query, "dir", httpd_value,
+                           sizeof(httpd_value));
+    if (got < 0)
+    {
+        httpd_agent_fail(c, 400, "dir= is not a path");
+        return;
+    }
+    if (got > 0)
+    {
+        size_t dl = 0;
+
+        if (txt_utf8_to_local_exact(http_path_get_codeset(),
+                                    (const uint8_t *)httpd_value,
+                                    hs_len(httpd_value),
+                                    (uint8_t *)httpd_value,
+                                    sizeof(httpd_value), &dl) != TXT_OK)
+        {
+            httpd_agent_fail(c, 400, "dir= is not a path");
+            return;
+        }
+        httpd_value[dl] = '\0';
+        dir = Lock((CONST_STRPTR)httpd_value, ACCESS_READ);
+        if (dir == (BPTR)0)
+        {
+            httpd_agent_fail(c, 404, "dir= names no drawer");
+            return;
+        }
+    }
+
+    j = http_job_start(cmd, infile, dir, timeout * 1000UL, &why, &status);
+    if (j == NULL)
+    {
+        httpd_agent_fail(c, status, why);
+        return;
+    }
+    c->put_temp[0] = '\0';             /* the job deletes it now          */
+
+    if (httpd_verbose || httpd_trace)
+        httpd_log(c, "job %lu: %s", (LONG)j->id, (LONG)j->cmd);
+
+    if (detach)
+    {
+        ULONG used = 0;
+        char  where[24];
+        ULONG k = 0;
+
+        (VOID)hs_append(where, sizeof(where), &k, "/jobs/");
+        (VOID)hs_append_num(where, sizeof(where), &k, j->id);
+
+        httpd_page[0] = '\0';
+        (VOID)http_agent_kv_num(httpd_page, sizeof(httpd_page), &used, "job",
+                                j->id);
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "state",
+                            "running");
+        httpd_begin(c, 202);
+        httpd_header_num(c, "X-Amiga-Job", j->id);
+        httpd_header(c, "X-Amiga-State", "running");
+        httpd_header(c, "Location", where);
+        httpd_agent_text(c, 202, httpd_page);
+        return;
+    }
+
+    http_job_hold(j);
+    c->job_held = 1;
+    c->job_id   = j->id;
+
+    /* ?stream=1: the answer starts now and the output follows as the job
+       writes it, a chunk at a time, ending with a status line. */
+    if (stream)
+    {
+        httpd_begin(c, 200);
+        httpd_header(c, "Cache-Control", "no-store");
+        httpd_header_num(c, "X-Amiga-Job", j->id);
+        httpd_header(c, "X-Amiga-State", "running");
+        httpd_header(c, "Content-Type", "text/plain; charset=utf-8");
+        if (httpd_agent_buf(c) != NULL)
+            c->file = Open((CONST_STRPTR)j->file, MODE_OLDFILE);
+        c->job_follow = 1;
+        c->producer   = (c->file != (BPTR)0) ? PROD_JOB : PROD_NONE;
+        httpd_begin_stream(c);
+        return;
+    }
+
+    /* Waited for a pass at a time in the serve loop, as an iperf run is. */
+    c->state    = CONN_JOB;
+}
+
+/* A connection waiting on its /run: answered once the job has settled. */
+static VOID httpd_job_wait(HttpConn *c)
+{
+    HttpJob *j = http_job_find(c->job_id);
+
+    /* A stream that had nothing new: look again, through the write path,
+       once a tick.  Its clock is the job's, not the idle timeout's. */
+    if (c->job_follow)
+    {
+        c->progress = httpd_now();
+        c->state    = CONN_SEND;
+        return;
+    }
+
+    if (j == NULL)
+    {
+        c->job_held = 0;
+        httpd_agent_fail(c, 500, "the job went away");
+        httpd_log_status(c);
+        return;
+    }
+
+    if (j->clock.state == HTTP_JOB_RUNNING)
+        return;
+
+    httpd_job_answer(c, j);
+    httpd_log_status(c);
+}
+
+static VOID httpd_agent_jobs(HttpConn *c)
+{
+    char    *b = httpd_agent_buf(c);
+    ULONG    u = 0;
+    ULONG    i;
+    HttpJob *j;
+    char    *cmd8 = httpd_escape;   /* a command, as UTF-8: 3 x 512    */
+
+    if (b == NULL)
+    {
+        httpd_agent_fail(c, 503, "no memory");
+        return;
+    }
+    b[0] = '\0';
+
+    http_job_poll();
+    for (i = 0; http_job_at(i) != NULL; i++)
+        ;
+    (VOID)http_agent_kv_num(b, HTTPD_FILE_BUF, &u, "jobs", i);
+
+    for (i = 0; (j = http_job_at(i)) != NULL; i++)
+    {
+        char  key[32];
+        ULONG k = 0;
+        ULONG base;
+        size_t n;
+
+        (VOID)hs_append(key, sizeof(key), &k, "job.");
+        (VOID)hs_append_num(key, sizeof(key), &k, j->id);
+        base = k;
+
+        (VOID)hs_append(key, sizeof(key), &k, ".state");
+        (VOID)http_agent_kv(b, HTTPD_FILE_BUF, &u, key,
+                            http_agent_state_name(j->clock.state));
+        if (j->fin)
+        {
+            key[base] = '\0'; k = base;
+            (VOID)hs_append(key, sizeof(key), &k, ".rc");
+            httpd_value[0] = '\0';
+            {
+                ULONG vk = 0;
+                LONG  rc = j->rc;
+
+                if (rc < 0L)
+                {
+                    (VOID)hs_append(httpd_value, sizeof(httpd_value), &vk, "-");
+                    rc = -rc;
+                }
+                (VOID)hs_append_num(httpd_value, sizeof(httpd_value), &vk,
+                                    (ULONG)rc);
+            }
+            (VOID)http_agent_kv(b, HTTPD_FILE_BUF, &u, key, httpd_value);
+        }
+        key[base] = '\0'; k = base;
+        (VOID)hs_append(key, sizeof(key), &k, ".seconds");
+        (VOID)http_agent_kv_num(b, HTTPD_FILE_BUF, &u, key, http_job_seconds(j));
+        key[base] = '\0'; k = base;
+        (VOID)hs_append(key, sizeof(key), &k, ".command");
+        n = txt_local_to_utf8_str(http_path_get_codeset(),
+                                  (const uint8_t *)j->cmd, hs_len(j->cmd),
+                                  (uint8_t *)cmd8, sizeof(httpd_escape) - 1, NULL);
+        cmd8[n] = '\0';
+        (VOID)http_agent_kv(b, HTTPD_FILE_BUF, &u, key, cmd8);
+    }
+
+    httpd_agent_mem(c, 200, "text/plain; charset=utf-8", u);
+}
+
+static VOID httpd_agent_job(HttpConn *c)
+{
+    HttpJob *j;
+
+    http_job_poll();
+    j = http_job_find(c->agent_id);
+    if (j == NULL || j->forget)
+    {
+        httpd_agent_fail(c, 404, "no such job");
+        return;
+    }
+
+    if (c->method->id == HTTPD_M_DELETE)
+    {
+        ULONG used = 0;
+        BOOL  running = (BOOL)(j->clock.state == HTTP_JOB_RUNNING);
+
+        if (running)
+            (VOID)http_job_break(j);
+        else
+            http_job_forget(j);
+
+        httpd_page[0] = '\0';
+        (VOID)http_agent_kv_num(httpd_page, sizeof(httpd_page), &used, "job",
+                                j->id);
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "action",
+                            running ? "break" : "removed");
+        httpd_begin(c, 200);
+        httpd_agent_text(c, 200, httpd_page);
+        return;
+    }
+
+    httpd_job_answer(c, j);
+}
+
+/* ---------------------------------------------------------- /tasks, /signal */
+
+typedef struct HttpdTaskRow
+{
+    struct Task *task;
+    char         name[40];
+    char         cmd[40];
+    ULONG        stack;
+    ULONG        used;
+    LONG         cli;
+    BYTE         pri;
+    UBYTE        process;
+    UBYTE        state;             /* 0 run, 1 ready, 2 wait           */
+} HttpdTaskRow;
+
+/* Everything copied, nothing allocated: the caller is in Forbid(). */
+static VOID httpd_task_row(HttpdTaskRow *r, struct Task *t, UBYTE state)
+{
+    const char *nm = t->tc_Node.ln_Name;
+    ULONG       i = 0;
+
+    r->task  = t;
+    r->state = state;
+    r->pri   = t->tc_Node.ln_Pri;
+    r->process = (UBYTE)(t->tc_Node.ln_Type == NT_PROCESS);
+    r->stack = (ULONG)t->tc_SPUpper - (ULONG)t->tc_SPLower;
+    r->used  = (state != 0 && t->tc_SPReg >= t->tc_SPLower &&
+                t->tc_SPReg <= t->tc_SPUpper)
+                   ? (ULONG)t->tc_SPUpper - (ULONG)t->tc_SPReg : 0UL;
+    r->cli   = 0;
+    r->cmd[0] = '\0';
+
+    if (nm != NULL)
+        for (; i + 1UL < sizeof(r->name) && nm[i] != '\0'; i++)
+            r->name[i] = nm[i];
+    r->name[i] = '\0';
+
+    if (r->process && ((struct Process *)t)->pr_CLI != (BPTR)0)
+    {
+        struct CommandLineInterface *cli = (struct CommandLineInterface *)
+            BADDR(((struct Process *)t)->pr_CLI);
+        const UBYTE *b = (const UBYTE *)BADDR(cli->cli_CommandName);
+
+        r->cli = ((struct Process *)t)->pr_TaskNum;
+        if (cli->cli_Module != (BPTR)0 && b != NULL)
+        {
+            ULONG n = b[0];
+
+            for (i = 0; i < n && i + 1UL < sizeof(r->cmd); i++)
+                r->cmd[i] = (char)b[1 + i];
+            r->cmd[i] = '\0';
+        }
+    }
+}
+
+static ULONG httpd_task_snap(HttpdTaskRow *rows, ULONG max)
+{
+    struct Node *n;
+    ULONG        got = 0;
+    UWORD        list;
+
+    Forbid();
+    httpd_task_row(&rows[got++], SysBase->ThisTask, 0);
+    for (list = 0; list < 2; list++)
+    {
+        struct List *l = (list == 0) ? &SysBase->TaskReady : &SysBase->TaskWait;
+
+        for (n = l->lh_Head; n->ln_Succ != NULL && got < max; n = n->ln_Succ)
+            httpd_task_row(&rows[got++], (struct Task *)n, (UBYTE)(list + 1));
+    }
+    Permit();
+
+    return got;
+}
+
+static VOID httpd_agent_tasks(HttpConn *c)
+{
+    static const char *const state[3] = { "run", "ready", "wait" };
+    HttpdTaskRow *rows = (HttpdTaskRow *)ami_alloc(sizeof(*rows) * HTTPD_TASKS_MAX);
+    char         *b = httpd_agent_buf(c);
+    ULONG         u = 0;
+    ULONG         n, i;
+
+    if (rows == NULL || b == NULL)
+    {
+        ami_free(rows);
+        httpd_agent_fail(c, 503, "no memory");
+        return;
+    }
+
+    n = httpd_task_snap(rows, HTTPD_TASKS_MAX);
+    b[0] = '\0';
+
+    /* One line a task, its fields apart by tabs: a name can hold a space. */
+    for (i = 0; i < n; i++)
+    {
+        HttpdTaskRow *r = &rows[i];
+        char          line[200];
+        ULONG         k = 0;
+        ULONG         m;
+
+        /* A tab or a line end inside a name would be a field or a task of
+           its own. */
+        for (m = 0; r->name[m] != '\0'; m++)
+            if ((UBYTE)r->name[m] < 0x20)
+                r->name[m] = '?';
+        for (m = 0; r->cmd[m] != '\0'; m++)
+            if ((UBYTE)r->cmd[m] < 0x20)
+                r->cmd[m] = '?';
+
+        line[0] = '\0';
+        (VOID)hs_append(line, sizeof(line), &k, "task=");
+        (VOID)hs_append_num(line, sizeof(line), &k, i + 1UL);
+        (VOID)hs_append(line, sizeof(line), &k, "\tstate=");
+        (VOID)hs_append(line, sizeof(line), &k, state[r->state]);
+        (VOID)hs_append(line, sizeof(line), &k, "\ttype=");
+        (VOID)hs_append(line, sizeof(line), &k, r->process ? "process" : "task");
+        (VOID)hs_append(line, sizeof(line), &k, "\tpri=");
+        if (r->pri < 0)
+            (VOID)hs_append(line, sizeof(line), &k, "-");
+        (VOID)hs_append_num(line, sizeof(line), &k,
+                            (ULONG)((r->pri < 0) ? -r->pri : r->pri));
+        (VOID)hs_append(line, sizeof(line), &k, "\tstack=");
+        (VOID)hs_append_num(line, sizeof(line), &k, r->stack);
+        (VOID)hs_append(line, sizeof(line), &k, "\tstack_used=");
+        (VOID)hs_append_num(line, sizeof(line), &k, r->used);
+        (VOID)hs_append(line, sizeof(line), &k, "\tcli=");
+        (VOID)hs_append_num(line, sizeof(line), &k, (ULONG)r->cli);
+        (VOID)hs_append(line, sizeof(line), &k, "\tcommand=");
+        (VOID)hs_append(line, sizeof(line), &k, r->cmd);
+        (VOID)hs_append(line, sizeof(line), &k, "\tname=");
+        (VOID)hs_append(line, sizeof(line), &k, r->name);
+
+        if (!hs_append(b, HTTPD_FILE_BUF, &u, line) ||
+            !hs_append(b, HTTPD_FILE_BUF, &u, "\n"))
+            break;
+    }
+
+    ami_free(rows);
+    httpd_agent_mem(c, 200, "text/plain; charset=utf-8", u);
+}
+
+/* The part of a command name after its last ':' or '/'. */
+static const char *httpd_base_name(const char *p)
+{
+    const char *b = p;
+
+    for (; *p != '\0'; p++)
+        if (*p == ':' || *p == '/')
+            b = p + 1;
+
+    return b;
+}
+
+#define HTTPD_SIGNAL_SHOW   8UL
+
+static HttpdTaskRow httpd_match[HTTPD_SIGNAL_SHOW];
+#define match httpd_match
+
+/* Under Forbid(): whether `t` is the process asked for, by CLI number when
+   `num` is one and otherwise by task name or command name, case ignored. */
+static VOID httpd_signal_consider(struct Task *t, const char *want, LONG num,
+                                  ULONG *hits)
+{
+    static HttpdTaskRow r;
+    BOOL                hit;
+
+    httpd_task_row(&r, t, 0);
+    hit = (num >= 0) ? (BOOL)(r.cli == num && r.cli != 0)
+                     : (BOOL)(hs_nicmp(r.name, want, sizeof(r.name)) == 0 ||
+                              (r.cmd[0] != '\0' &&
+                               hs_nicmp(httpd_base_name(r.cmd), want,
+                                        sizeof(r.cmd)) == 0));
+    if (!hit)
+        return;
+    if (*hits < HTTPD_SIGNAL_SHOW)
+        httpd_match[*hits] = r;
+    (*hits)++;
+}
+
+static VOID httpd_agent_signal(HttpConn *c)
+{
+    char         want[48];
+    char         sig[12];
+    struct Node *n;
+    ULONG        hits = 0;
+    ULONG        used = 0;
+    LONG         num = -1;
+    int          bit = 12;
+    UWORD        list;
+    ULONG        i;
+
+    if (httpd_agent_param(c, "task", want, sizeof(want)) <= 0 || want[0] == '\0')
+    {
+        httpd_agent_fail(c, 400, "task= names a process or a CLI number");
+        return;
+    }
+
+    sig[0] = '\0';
+    if (httpd_agent_param(c, "sig", sig, sizeof(sig)) < 0 ||
+        (bit = http_agent_signal_bit(sig)) < 0)
+    {
+        httpd_agent_fail(c, 400, "sig= is c, d, e or f");
+        return;
+    }
+
+    for (i = 0; want[i] >= '0' && want[i] <= '9'; i++)
+        num = ((num < 0) ? 0 : num) * 10 + (want[i] - '0');
+    if (want[i] != '\0')
+        num = -1;
+
+    Forbid();
+    httpd_signal_consider(SysBase->ThisTask, want, num, &hits);
+    for (list = 0; list < 2; list++)
+    {
+        struct List *l = (list == 0) ? &SysBase->TaskReady
+                                     : &SysBase->TaskWait;
+
+        for (n = l->lh_Head; n->ln_Succ != NULL; n = n->ln_Succ)
+            httpd_signal_consider((struct Task *)n, want, num, &hits);
+    }
+
+    /* Inside the same Forbid() as the search: the task cannot end between
+       being found and being signalled. */
+    if (hits == 1UL)
+        Signal(match[0].task, 1UL << (ULONG)bit);
+    Permit();
+
+    httpd_page[0] = '\0';
+    if (hits == 0UL)
+    {
+        httpd_agent_fail(c, 404, "no process has that name or CLI number");
+        return;
+    }
+
+    if (hits > 1UL)
+    {
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "error",
+                            "more than one process has that name");
+        for (i = 0; i < hits && i < HTTPD_SIGNAL_SHOW; i++)
+        {
+            char  line[96];
+            ULONG k = 0;
+
+            line[0] = '\0';
+            (VOID)hs_append_num(line, sizeof(line), &k, (ULONG)match[i].cli);
+            (VOID)hs_append(line, sizeof(line), &k, " ");
+            (VOID)hs_append(line, sizeof(line), &k, match[i].name);
+            if (match[i].cmd[0] != '\0')
+            {
+                (VOID)hs_append(line, sizeof(line), &k, " ");
+                (VOID)hs_append(line, sizeof(line), &k, match[i].cmd);
+            }
+            (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "match",
+                                line);
+        }
+        httpd_begin(c, 409);
+        httpd_agent_text(c, 409, httpd_page);
+        return;
+    }
+
+    sig[0] = (char)('c' + (bit - 12));
+    sig[1] = '\0';
+    (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "signal", sig);
+    (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "task",
+                        match[0].name);
+    (VOID)http_agent_kv_num(httpd_page, sizeof(httpd_page), &used, "cli",
+                            (ULONG)match[0].cli);
+    if (match[0].cmd[0] != '\0')
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "command",
+                            match[0].cmd);
+    httpd_begin(c, 200);
+    httpd_agent_text(c, 200, httpd_page);
+}
+
+/* ---------------------------------------------------------------- /reboot */
+
+static VOID httpd_agent_reboot(HttpConn *c)
+{
+    char  failed[40];
+    LONG  n = tool_reboot_flush(failed, sizeof(failed));
+    ULONG used = 0;
+
+    httpd_page[0] = '\0';
+    if (n < 0L)
+    {
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "error",
+                            "a volume did not write its buffers out");
+        (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "volume",
+                            failed);
+        httpd_begin(c, 409);
+        httpd_agent_text(c, 409, httpd_page);
+        return;
+    }
+
+    (VOID)http_agent_kv(httpd_page, sizeof(httpd_page), &used, "reboot",
+                        "flushing");
+    (VOID)http_agent_kv_num(httpd_page, sizeof(httpd_page), &used, "volumes",
+                            (ULONG)n);
+    httpd_log(c, "rebooting, as POST /reboot asked", 0, 0);
+
+    /* The machine goes once this answer has left: see httpd_writable(). */
+    c->head.keepalive = 0;
+    c->agent_reboot   = 1;
+    httpd_begin(c, 202);
+    httpd_agent_text(c, 202, httpd_page);
+}
+
+/* ---------------------------------------------------------------- dispatch */
+
+static VOID httpd_do_agent(HttpConn *c)
+{
+    int route = (c->agent == HTTP_AGENT_BAD_JOB) ? HTTP_AGENT_JOB : c->agent;
+
+    if (c->method->id == HTTPD_M_OPTIONS)
+    {
+        char allow[96];
+
+        httpd_begin(c, 200);
+        if (http_agent_allow_list(route, allow, sizeof(allow)))
+            httpd_header(c, "Allow", allow);
+        httpd_header_num(c, "Content-Length", 0);
+        httpd_finish_head(c);
+        c->producer = PROD_NONE;
+        return;
+    }
+
+    if (!http_agent_allows(route, c->method->name))
+    {
+        httpd_agent_fail(c, 405, "this endpoint does not take that method");
+        return;
+    }
+
+    if (c->agent == HTTP_AGENT_BAD_JOB)
+    {
+        httpd_agent_fail(c, 404, "no such job");
+        return;
+    }
+
+    if (c->areq->over)
+    {
+        httpd_agent_fail(c, 413, "the request body is longer than 1024 bytes");
+        return;
+    }
+
+    switch (c->agent)
+    {
+        case HTTP_AGENT_API:      httpd_agent_api(c, FALSE);  break;
+        case HTTP_AGENT_API_JSON: httpd_agent_api(c, TRUE);   break;
+        case HTTP_AGENT_INFO:     httpd_agent_info(c);        break;
+        case HTTP_AGENT_SCREEN:   httpd_agent_screen(c);      break;
+        case HTTP_AGENT_INPUT:    httpd_agent_input(c);       break;
+        case HTTP_AGENT_RUN:      httpd_agent_run(c);         break;
+        case HTTP_AGENT_JOBS:     httpd_agent_jobs(c);        break;
+        case HTTP_AGENT_JOB:      httpd_agent_job(c);         break;
+        case HTTP_AGENT_TASKS:    httpd_agent_tasks(c);       break;
+        case HTTP_AGENT_SIGNAL:   httpd_agent_signal(c);      break;
+        case HTTP_AGENT_REBOOT:   httpd_agent_reboot(c);      break;
+        default:
+            httpd_agent_fail(c, 404, "no such endpoint");
+            break;
+    }
+}
+
+/* What httpd_close() and httpd_reset() undo. */
+static VOID httpd_agent_release(HttpConn *c)
+{
+    httpd_png_release(c);
+
+    if (c->job_held)
+    {
+        /* The output file is closed by the caller first: a held job is not
+           forgotten, so its file is not deleted under an open handle. */
+        http_job_release(c->job_id);
+        c->job_held = 0;
+    }
+
+    ami_free(c->areq);
+    c->areq       = NULL;
+    c->agent      = 0;
+    c->job_follow = 0;
+    c->job_wait   = 0;
+}
+
+#undef match
+
 static VOID httpd_dispatch(HttpConn *c)
 {
     if (httpd_verbose && !httpd_trace)
         httpd_log(c, "%s %s", (LONG)c->method->name, (LONG)c->path.url);
+
+    /* The endpoints at /api, on the rule the terminal below follows: no
+       file, so no If: and no lock to evaluate.  A /run that waits logs its
+       status when the job ends. */
+    if (c->agent != 0)
+    {
+        httpd_do_agent(c);
+        if (c->state != CONN_JOB)
+            httpd_log_status(c);
+        return;
+    }
 
     /* The terminal, before anything WebDAV.  It is not a resource: no entity
        tag to compare and nothing to lock, so evaluating an If: first would
@@ -4824,6 +6544,18 @@ static VOID httpd_after_head(HttpConn *c, ULONG headlen)
 
     httpd_drop_head(c, headlen);
     left = c->in_len;
+
+    /* An endpoint takes the methods its rows name.  Anything else is
+       answered now, the way the applications' write verbs are below. */
+    if (c->agent != 0 && c->method->id != HTTPD_M_OPTIONS &&
+        !http_agent_allows((c->agent == HTTP_AGENT_BAD_JOB) ? HTTP_AGENT_JOB
+                                                            : c->agent,
+                           c->method->name))
+    {
+        httpd_dispatch(c);
+        httpd_refuse_drain(c);
+        return;
+    }
 
     /* Application addresses are not DAV files. Refuse their write verbs
        before a method's begin() tries to open the empty filesystem path. */
@@ -5122,6 +6854,16 @@ static BOOL httpd_writable(HttpConn *c)
         {
             if (httpd_produce(c))
                 continue;
+
+            /* A streamed job with nothing new: wait for it, not the socket. */
+            if (c->job_wait)
+            {
+                c->job_wait = 0;
+                c->state    = CONN_JOB;
+                c->out_len  = 0;
+                c->out_sent = 0;
+                return TRUE;
+            }
         }
 
         /* Nothing left to say.  The counter is reported here, before the
@@ -5129,6 +6871,16 @@ static BOOL httpd_writable(HttpConn *c)
         if (httpd_trace)
             httpd_log(c, "sent %lu bytes",
                       (LONG)c->wrote, 0);
+
+        /* POST /reboot: the answer has gone, so the connection is closed
+           for its FIN to follow it and the machine restarts, after the same
+           flush the answer reported. */
+        if (c->agent_reboot)
+        {
+            httpd_close(c);
+            tool_reboot();
+            return FALSE;
+        }
 
         /* The console's 101 has gone.  The session starts here because
            what is in out[] until this moment is the handshake, and the
@@ -5449,6 +7201,7 @@ static VOID httpd_serve(LONG lsock)
            printed a pass ago. */
         http_term_service_all();
         httpd_term_expire(httpd_now());
+        http_job_poll();
 
         tool_fd_zero(&readfds);
         tool_fd_zero(&writefds);
@@ -5468,6 +7221,11 @@ static VOID httpd_serve(LONG lsock)
             if (c->state == CONN_WALK || c->state == CONN_IPERF)
             {
                 walking++;
+            }
+            else if (c->state == CONN_JOB)
+            {
+                /* Neither half: it waits for its command, which signals
+                   CTRL_E when it ends, and the tick covers its timeout. */
             }
             else if (c->state == CONN_FB)
             {
@@ -5578,6 +7336,11 @@ static VOID httpd_serve(LONG lsock)
            says a packet is on the port now. */
         http_term_service_all();
 
+        /* And a job that ended: its runner's CTRL_E may be what woke the
+           loop, and the connection waiting on it is answered this pass,
+           not a tick later. */
+        http_job_poll();
+
         /* And whatever the log could not say while a button was down. */
         httpd_log_resume();
 
@@ -5601,6 +7364,12 @@ static VOID httpd_serve(LONG lsock)
             if (c->state == CONN_IPERF)
             {
                 httpd_iperf_slice(c);
+                continue;
+            }
+
+            if (c->state == CONN_JOB)
+            {
+                httpd_job_wait(c);
                 continue;
             }
 
@@ -5834,7 +7603,8 @@ int main(int argc, char **argv)
         tool_usage("[<drawer>] [PORT <port>] [-v] [TRACE] [-T [PAGE <file>]] "
                    "[-C [CONSOLEPAGE <file>]] [-F [FILEPAGE <file>]]",
                    "Serve volumes or a drawer over HTTP/WebDAV. -T /shell, "
-                   "-C /console, -F /files. No authentication.");
+                   "-C /console, -F /files. /api lists every endpoint. "
+                   "No authentication.");
         return RETURN_ERROR;
     }
 
@@ -6237,6 +8007,9 @@ int main(int argc, char **argv)
                         (LONG)sw, (LONG)sh, (LONG)sd);
     }
 
+    tool_printf("Endpoints for scripts: http://%s:%ld/api\n", (LONG)dotted,
+                (LONG)port);
+
     /* Names on the wire are UTF-8; the disk has the machine's codeset.
        Opened here, after the last failure path, and closed below. */
     {
@@ -6257,6 +8030,11 @@ int main(int argc, char **argv)
             httpd_close(&httpd_conn[i]);
         ami_free(httpd_conn[i].fib);
     }
+
+    /* After the connections, which hold job output files open, and before
+       the code the runners run in goes away. */
+    http_job_shutdown();
+    http_fb_input_close();
 
     /* After the connections, so a session still running has already given its
        buffers back.  AmigaOS reclaims nothing at process exit. */

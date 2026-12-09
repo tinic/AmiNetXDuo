@@ -18,6 +18,7 @@ const char *http_status_reason(unsigned long status)
         case 101: return "Switching Protocols";
         case 200: return "OK";
         case 201: return "Created";
+        case 202: return "Accepted";
         case 204: return "No Content";
         case 206: return "Partial Content";
         case 207: return "Multi-Status";

@@ -1,5 +1,97 @@
 # Host-side remote control for `httpd`
 
+## Start here: `GET /api`
+
+`curl http://<amiga>/api` lists every endpoint this `httpd` serves, one block
+of `key=value` lines each: method, path, `enabled=yes|no` and the switch that
+enables it, parameters, body, answer, headers, status codes and a `curl`
+example. `GET /api.json` is the same list as JSON. Every answer from `httpd`
+carries `Link: </api>; rel="service-desc"`, so a client that knows only the
+address finds the list from any answer.
+
+Use `tools/amiga` (Python 3, standard library only) instead of ssh:
+
+- `amiga run -- <command>` prints the output while the command runs and
+  exits with the command's RC, as `ssh host cmd` does.
+- Each command is its own process with `NIL:` input and a timeout. An
+  interactive command cannot hold the next command or a session.
+- Screenshots, keys, clicks, tasks, signals, files and a flushed reboot use
+  the same tool.
+- It is faster. `Version bsdsocket.library`, 20 times from a Linux host on
+  the same LAN, median and worst in ms:
+
+  | Method | A1200, PiStorm32 + Emu68 | A3000, 68060 + ZZ9000 |
+  |---|---|---|
+  | ssh (bebbosshd), `ssh host cmd` | 401 / 417 | no ssh server |
+  | `/shell` through `tests/tools/hwshell.py` | not measured | 2076 / 2079 |
+  | `tools/amiga run` | 57 / 63 | 97 / 107 |
+  | `curl` to `POST /run` | 23 / 26 | 61 / 64 |
+
+```sh
+export AMIGA_HOST=192.168.1.219          # host[:port], default port 80
+tools/amiga run -- Version bsdsocket.library
+tools/amiga run -t 600 -- 'Copy DH0:big RAM:'
+echo "y" | tools/amiga run -i - -- Ask "Continue?"
+tools/amiga run --detach -- 'Wait 30'    # prints job=<id>
+tools/amiga jobs 3                       # the job's output so far
+tools/amiga kill 3                       # Ctrl-C to it
+tools/amiga shot -o screen.png
+tools/amiga input click 120 42
+tools/amiga input key lamiga+m
+tools/amiga input type 'hello world'
+tools/amiga info
+tools/amiga tasks
+tools/amiga signal Wait c
+tools/amiga put ./config.txt DH0:config.txt
+tools/amiga get DH0:report.txt ./report.txt
+tools/amiga reboot --wait
+```
+
+Exit status of `amiga run`: the command's RC (0 to 255), 124 when its timeout
+ended it, 127 when it did not start, 3 when the machine did not answer, 4
+when `httpd` refused the request (the reason is on stderr; a disabled
+endpoint names its switch). The last line on stderr is `key=value`; stdout
+has only the command's output.
+
+### The endpoints
+
+| Endpoint | Switch | What it does |
+|---|---|---|
+| `GET /api`, `GET /api.json` | always | The list of endpoints |
+| `GET /info` | `-T` or `-C` | Versions, CPU, memory, uptime, interfaces, front screen |
+| `GET /screen.png` | `-C` | The front screen as a PNG |
+| `POST /input` | `-C` | `type=`, `key=`, `click=x,y`, `button=right` |
+| `POST /run` | `-T` | Run one command line; output, `X-Amiga-RC`, `X-Amiga-State` |
+| `GET /jobs`, `GET /jobs/<id>` | `-T` | Jobs; one job's output so far |
+| `DELETE /jobs/<id>` | `-T` | Ctrl-C to a job, or forget a finished one |
+| `GET /tasks` | `-T` | Every task and process, one line each |
+| `POST /signal` | `-T` | `task=<name or CLI number>`, `sig=c\|d\|e\|f` |
+| `POST /reboot` | `-T` | Flush every volume, answer 202, restart |
+
+`POST /run` parameters: `timeout=<s>` (default 60, 0 to 3600, 0 for none),
+`detach=1` (answer 202 with `job=<id>` at once), `stream=1` (send the output
+as it is printed, then a last line that starts with byte 0x1E and holds
+`rc=<n> state=<s>`), `dir=<path>` (the current directory), `cmd=<line>` (the
+command line; the body is then the command's input). Without `cmd=` the
+body is the command line and the input is `NIL:`. `X-Amiga-State` is
+`running`, `done`, `timeout` or `failed`; `failed` is an RC of 10 or more, or
+a command that did not start. Up to 4 commands run at once; a fifth gets 503
+with `Retry-After`. The last 8 finished jobs are kept for 10 minutes.
+
+Errors from these endpoints are `key=value` too: `error=<reason>`.
+
+```sh
+curl -s http://amiga/api
+curl -s --data-binary 'Version' -D - http://amiga/run
+curl -s -X POST 'http://amiga/run?stream=1&timeout=10' --data-binary 'Dir RAM:'
+curl -s -o screen.png http://amiga/screen.png
+curl -s -X POST 'http://amiga/input?click=100,50'
+curl -s -X POST 'http://amiga/signal?task=Wait&sig=c'
+curl -s -X POST http://amiga/reboot
+```
+
+## The Node.js adapter for `/shell` and `/console`
+
 `tools/web/remote-control.mjs` wraps the existing `/shell`, WebDAV and
 `/console` interfaces in one machine-readable command. It runs on the host;
 there is no new Amiga-side command or server endpoint. Node.js 26 is tested. For

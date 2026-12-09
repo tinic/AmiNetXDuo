@@ -570,7 +570,11 @@ host_test_targets() { # builddir
 #      limits and its version order (all hosts).
 #      617 with compat_clock: ami_millis() over an E-Clock reading a CIA
 #      period behind the one before it, and across a real wrap (all hosts).
-HOST_TESTS_EXPECTED=617
+#      621 with httppng_stored_deflate, httpagent_endpoints,
+#      httpagent_api_json and amiga_client_stub: the /screen.png writer, the
+#      routes, parameters, job states and /api listing of httpd's endpoints,
+#      and tools/amiga against a stub server (all hosts).
+HOST_TESTS_EXPECTED=621
 case "$(uname -m)" in
     x86_64|amd64) ;;
     # test_inet, test_route, test_expunge, test_expunge_cork, test_select,

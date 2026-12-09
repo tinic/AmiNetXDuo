@@ -86,4 +86,49 @@ UWORD http_fb_why(VOID);
 VOID http_fb_stats(ULONG *frames, ULONG *bytes, ULONG *grab_ticks,
                    ULONG *encode_ticks);
 
+/* ------------------------------------------------------------ /screen.png */
+
+#define HTTP_FB_SHOT_INDEXED    3U      /* HTTP_PNG_INDEXED                 */
+#define HTTP_FB_SHOT_RGB        2U      /* HTTP_PNG_RGB                     */
+
+/* What the front screen is, for a picture of it.  `pal` is 3 * colours bytes
+   for an indexed one and valid until http_fb_shot_end(). */
+typedef struct HttpFbShot
+{
+    UWORD        width;
+    UWORD        height;
+    UWORD        depth;
+    UBYTE        format;        /* RFB_FMT_                                 */
+    UBYTE        type;          /* HTTP_FB_SHOT_                            */
+    UWORD        colours;       /* PLTE entries; 0 for RGB                  */
+    const UBYTE *pal;
+} HttpFbShot;
+
+/* Looks at the front screen and lets it go again.  FALSE with
+   http_fb_fault() saying why.  Works without -C (for /info), opening the
+   libraries until http_fb_shot_end(). */
+BOOL http_fb_shot_begin(HttpFbShot *s);
+
+/* `rows` rows from `y0` into dst, `stride` apart, in PNG's packing: `bits`
+   a pixel for an indexed picture, 3 bytes for RGB.  The screen is held only
+   inside this call.  FALSE when it changed or went away since begin. */
+BOOL http_fb_shot_rows(UWORD y0, UWORD rows, UBYTE *dst, ULONG stride,
+                       UBYTE bits);
+
+VOID http_fb_shot_end(VOID);
+
+/* ----------------------------------------------------------------- /input */
+
+/* input.device is open: -C was given and it opened. */
+BOOL http_fb_input_ready(VOID);
+/* A key pressed and released, a rawkey code and IEQUALIFIER_ bits. */
+VOID http_fb_input_key(UWORD raw, UWORD qual);
+/* Text through the current keymap, `qual` added to every stroke: the
+   keystrokes, -1 when a character has no key. */
+LONG http_fb_input_text(const char *text, ULONG len, UWORD qual);
+/* A left or right click at screen pixel (x, y).  FALSE with no screen. */
+BOOL http_fb_input_click(LONG x, LONG y, BOOL right);
+/* keymap.library, if /input opened it. */
+VOID http_fb_input_close(VOID);
+
 #endif /* AMINETXDUO_HTTPFB_H */

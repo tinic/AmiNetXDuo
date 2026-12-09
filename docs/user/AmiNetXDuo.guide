@@ -1111,6 +1111,14 @@
   and sends the mouse and the keyboard back. It is described under
   @{"The screen in a browser" link CONSOLE}.
 
+  For scripts, http://<this machine>/api lists every address httpd
+  answers, one key=value block each. With -T: /run runs one command line
+  and answers with its output and its return code, /jobs, /tasks, /signal
+  and /reboot. With -C: /screen.png and /input. With -T or -C: /info.
+  The host tool tools/amiga in the source tree uses them, for example
+  amiga -H 192.168.1.10 run -- Version. docs/user/remote-control.md
+  describes each one.
+
   None of these has a password. There is no setting that adds one.
   Anyone who can reach the port can read and write every mounted volume. Anyone
   who can reach the port has an AmigaDOS Shell on this machine. With
