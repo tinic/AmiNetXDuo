@@ -513,8 +513,11 @@ jobs:
           # "not acquired by Runner of type hosted") is cancelled with no
           # runner and no steps.  That is GitHub's queue, not our code, so it
           # counts as not run.  A macOS job that ran and failed or was
-          # cancelled mid-run still fails the gate.
-          if [ "$HOST_CLANG" = cancelled ]; then
+          # cancelled mid-run still fails the gate.  Since 2026-12 GitHub
+          # reports such a job as "abandoned" rather than "cancelled" (run
+          # 48406984280: no runner, no steps, host_clang=abandoned), so both
+          # results are checked the same way.
+          if [ "$HOST_CLANG" = cancelled ] || [ "$HOST_CLANG" = abandoned ]; then
               got=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
                   --jq '.jobs[] | select(.name == "host tests (macOS / clang)") | "\(.runner_name // "")|\(.steps | length)"' 2>/dev/null || true)
               case "$got" in
