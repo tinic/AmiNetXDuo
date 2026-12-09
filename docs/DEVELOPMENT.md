@@ -81,12 +81,7 @@ reason code (`peer`, `bridged`, `bench`, `asset`, `windows`, `SLIRP`, `RED`, `BL
 | `tools/enforcer-run.sh` | any | Enforcer + MungWall, which is how illegal accesses surface on a machine with no MMU |
 | `tools/emu-rig-lock.sh` | Linux | arbitrates ports, names and addresses so two runs on one host cannot take the same thing |
 
-**A live machine is driven with `tools/amiga`**, not ssh: `GET /api` on its
-httpd lists what it serves, `tools/amiga run -- <command>` streams the output
-and exits with the RC, and `shot`, `input`, `tasks`, `signal` and `reboot`
-cover the rest. `tests/tools/run-httpd.sh -A` checks every endpoint in an
-emulator. See `docs/user/remote-control.md`.
-
+**Drive a live machine with `tools/amiga`**, not ssh: `GET /api` lists its endpoints (`docs/user/remote-control.md`).
 A Kickstart must match both the model and the CPU the run asks for; a mismatch
 boots to a black screen with an empty log. **Take no timings above a 68020.** Cycle accounting is off for every model above
 it and no configuration key turns it back on; `-k MHZ` moves the 68020's clock
