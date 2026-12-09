@@ -1411,3 +1411,17 @@ ULONG http_rtg_word(char *out, ULONG cap)
     out[at] = '\0';
     return at;
 }
+
+/* ------------------------------------------------------------ /screen.png -- */
+
+#define RECTFMT_RGB           0UL
+
+BOOL http_rtg_read_rgb(struct RastPort *rp, UWORD width, UWORD y0,
+                       UWORD rows, UBYTE *dst, ULONG stride)
+{
+    if (RtgCgxBase == NULL || rp == NULL || rows == 0 || stride > 65535UL)
+        return FALSE;
+
+    return (BOOL)(rtg_cgx_read(dst, 0, 0, (UWORD)stride, rp, 0, y0, width,
+                               rows, (UBYTE)RECTFMT_RGB) != 0UL);
+}

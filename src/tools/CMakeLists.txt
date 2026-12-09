@@ -541,7 +541,7 @@ endif()
 # timed, which is the measurement the whole RTG design turns on.
 aminetxduo_add_tool(tool_httpd   httpd    SOURCES httpd.c httpdate.c tooltz.c httpfs.c httpstr.c httpvol.c httppath.c httprequest.c httpif.c
                                           httpframe.c httplock.c httphead.c httpstatus.c
-                                          httpiperf.c
+                                          httpiperf.c httpagent.c httpjob.c httppng.c
                                           httpxml.c httpws.c
                                           httpsha1.c httpterm.c httpfb.c clipftxt.c tool_reboot.c
                                           httprtg.c httpzz.c
@@ -986,6 +986,26 @@ if(NOT CMAKE_CROSSCOMPILING)
 
     target_compile_options(test_httpiperf PRIVATE -Wall -Wextra)
     set_target_properties(test_httpiperf PROPERTIES C_STANDARD 11)
+
+    add_executable(test_httppng
+        test/test_httppng.c
+        httppng.c)
+
+    target_include_directories(test_httppng PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+
+    target_compile_options(test_httppng PRIVATE -Wall -Wextra)
+    set_target_properties(test_httppng PROPERTIES C_STANDARD 11)
+
+    add_executable(test_httpagent
+        test/test_httpagent.c
+        httpagent.c)
+
+    target_include_directories(test_httpagent PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+
+    target_compile_options(test_httpagent PRIVATE -Wall -Wextra)
+    set_target_properties(test_httpagent PROPERTIES C_STANDARD 11)
 
     add_executable(test_httpxml
         test/test_httpxml.c
@@ -1542,6 +1562,18 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_test(NAME httphead_request_heads COMMAND test_httphead)
     add_test(NAME httpstatus_reasons COMMAND test_httpstatus)
     add_test(NAME iperf_path_decode COMMAND test_httpiperf)
+    add_test(NAME httppng_stored_deflate COMMAND test_httppng)
+    add_test(NAME httpagent_endpoints COMMAND test_httpagent)
+    # /api.json must be JSON a client can load, not just text shaped like it.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME httpagent_api_json
+        COMMAND "${Python3_EXECUTABLE}" -c
+                "import json,subprocess,sys; d=json.loads(subprocess.check_output(sys.argv[1:])); assert len(d[endpoints]) > 10"
+                $<TARGET_FILE:test_httpagent> --json)
+    # tools/amiga, the host client, against a stub with httpd's wire format.
+    add_test(NAME amiga_client_stub
+        COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_SOURCE_DIR}/tests/tools/test_amiga_client.py")
     add_test(NAME httpxml_skimmer COMMAND test_httpxml)
     add_test(NAME iperf_wire_format COMMAND test_iperfwire)
     add_test(NAME toolpcap_file_format COMMAND test_toolpcap)

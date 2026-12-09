@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""amiga: drive a live Amiga through httpd, from a host shell or an agent.
+
+Why use this over ssh: `amiga run` prints the command's output as the Amiga
+prints it and exits with the command's own RC, like `ssh host cmd`, but each
+command is its own process with NIL: for input and a timeout, so nothing can
+wedge the next one, and there is no session or handshake to wait for.
+Screenshots, keys and clicks, tasks, signals, files and a clean reboot are in
+the same tool.  Measured on the lab machines: see the httpd document.
+
+    amiga [-H host[:port]] <command> ...
+
+  run [-t SECS] [-d DIR] [-i FILE|-] [--detach] [--wait] -- COMMAND LINE
+      Output on stdout as it comes.  Exit status: the RC (0-255), 124 when
+      the timeout ended it, 127 when it could not start.  stdin of the
+      command is NIL: unless -i gives a file ("-" is this tool's stdin).
+      --detach prints job=<id> at once; --wait (with --no-stream) waits and
+      prints the whole output at the end.
+  jobs [ID]          every job, or one job's output so far
+  kill ID            Ctrl-C to a running job; forgets a finished one
+  shot [-o FILE]     the front screen as a PNG (default screen.png)
+  input type TEXT | key NAME | click X Y [right]
+  info | tasks | api
+  signal TASK [c|d|e|f]
+  put LOCAL AMIGAPATH    get AMIGAPATH LOCAL      (WebDAV; AMIGAPATH as DH0:x)
+  reboot [--wait]    flush every volume and restart; --wait reports downtime
+
+The host is -H or $AMIGA_HOST.  Exit status 3: the machine did not answer.
+Exit status 4: httpd refused (the reason is on stderr; a disabled endpoint
+names the switch that enables it).  A last key=value line goes to stderr,
+never stdout, so stdout stays the command's own output.
+
+Python 3 and its standard library only: every lab host and CI runner has it,
+and streaming, chunked decoding and JSON are already there.
+
+SPDX-License-Identifier: MIT
+"""
+
+import http.client
+import json
+import os
+import sys
+import time
+import urllib.parse
+
+EXIT_TIMEOUT = 124
+EXIT_NOSTART = 127
+EXIT_DOWN = 3
+EXIT_REFUSED = 4
+RS = b"\x1e"
+
+
+class Down(Exception):
+    """The machine did not answer."""
+
+
+def say(**kv):
+    sys.stderr.write(" ".join("%s=%s" % (k, v) for k, v in kv.items()) + "\n")
+    sys.stderr.flush()
+
+
+class Amiga:
+    def __init__(self, host, timeout):
+        if ":" in host:
+            self.host, port = host.rsplit(":", 1)
+            self.port = int(port)
+        else:
+            self.host, self.port = host, 80
+        self.timeout = timeout
+        self.conn = None
+        self._api = None
+
+    def _connect(self):
+        if self.conn is None:
+            self.conn = http.client.HTTPConnection(self.host, self.port,
+                                                   timeout=self.timeout)
+        return self.conn
+
+    def request(self, method, path, body=None, headers=None, timeout=None):
+        """One request on the kept-alive connection; one retry on a stale one."""
+        for attempt in (0, 1):
+            conn = self._connect()
+            conn.timeout = timeout or self.timeout
+            if conn.sock is not None:
+                conn.sock.settimeout(conn.timeout)
+            try:
+                conn.request(method, path, body=body, headers=headers or {})
+                return conn.getresponse()
+            except (ConnectionError, http.client.HTTPException, OSError) as e:
+                self.conn = None
+                if attempt == 1 or isinstance(e, (TimeoutError,
+                                                  ConnectionRefusedError)):
+                    raise Down(str(e)) from e
+        raise Down("no answer")
+
+    def api(self):
+        if self._api is None:
+            try:
+                r = self.request("GET", "/api.json")
+                self._api = json.loads(r.read()) if r.status == 200 else {}
+            except (Down, ValueError):
+                self._api = {}
+        return self._api
+
+    def refused(self, r, path):
+        """Say why httpd refused, and what would enable a disabled endpoint."""
+        body = r.read().decode("utf-8", "replace")
+        why = ""
+        for line in body.splitlines():
+            if line.startswith("error="):
+                why = line[6:]
+        if r.status in (403, 404) and not why:
+            route = path.split("?", 1)[0]
+            for e in self.api().get("endpoints", []):
+                if e.get("path") == route and e.get("enabled") == "no":
+                    why = ("%s is disabled; start httpd with %s"
+                           % (route, e.get("enable_with", "?")))
+            if not why:
+                why = "not found"
+        say(http=r.status, error=why.replace(" ", "_") if why else "-")
+        sys.stderr.write("amiga: %s\n" % (why or body.strip()[:200]))
+        return EXIT_REFUSED
+
+
+def q(**kv):
+    return urllib.parse.urlencode({k: v for k, v in kv.items()
+                                   if v is not None}, quote_via=urllib.parse.quote)
+
+
+def out(data):
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
+
+def rc_exit(state, rc):
+    if state == "timeout":
+        return EXIT_TIMEOUT
+    if rc is None or rc < 0:
+        return EXIT_NOSTART
+    return min(rc, 255)
+
+
+def cmd_run(a, args):
+    timeout, wd, infile, detach, stream = None, None, None, False, True
+    while args and args[0] != "--":
+        o = args.pop(0)
+        if o == "-t":
+            timeout = args.pop(0)
+        elif o == "-d":
+            wd = args.pop(0)
+        elif o == "-i":
+            infile = args.pop(0)
+        elif o == "--detach":
+            detach = True
+        elif o in ("--wait", "--no-stream"):
+            stream = False
+        else:
+            args.insert(0, o)
+            break
+    if args and args[0] == "--":
+        args.pop(0)
+    line = " ".join(args)
+    if not line:
+        sys.stderr.write("amiga run: no command line\n")
+        return 2
+
+    params = dict(timeout=timeout, dir=wd)
+    if detach:
+        params["detach"] = 1
+    elif stream:
+        params["stream"] = 1
+    if infile is not None:
+        params["cmd"] = line
+        body = sys.stdin.buffer.read() if infile == "-" else open(infile, "rb").read()
+    else:
+        body = line.encode("utf-8")
+
+    path = "/run?" + q(**params)
+    wait = None if timeout in (None, "0") else int(timeout) + 30
+    r = a.request("POST", path, body=body, timeout=wait or 3600)
+    if r.status not in (200, 202):
+        return a.refused(r, path)
+
+    if detach:
+        out(r.read())
+        return 0
+
+    rc, state, tail = None, None, b""
+    if stream:
+        while True:
+            chunk = r.read1(65536) if hasattr(r, "read1") else r.read(4096)
+            if not chunk:
+                break
+            if tail or RS in chunk:
+                head, sep, rest = chunk.partition(RS)
+                if not tail:
+                    out(head)
+                    tail = sep + rest
+                else:
+                    tail += chunk
+            else:
+                out(chunk)
+        for kv in tail[1:].decode("ascii", "replace").split():
+            k, _, v = kv.partition("=")
+            if k == "rc":
+                rc = int(v)
+            elif k == "state":
+                state = v
+    else:
+        out(r.read())
+        state = r.getheader("X-Amiga-State")
+        if r.getheader("X-Amiga-RC") is not None:
+            rc = int(r.getheader("X-Amiga-RC"))
+
+    job = r.getheader("X-Amiga-Job")
+    say(job=job, state=state, rc=rc)
+    return rc_exit(state, rc)
+
+
+def simple(a, method, path, body=None, to=None):
+    r = a.request(method, path, body=body)
+    if r.status >= 300:
+        return a.refused(r, path)
+    data = r.read()
+    if to is None:
+        out(data)
+    else:
+        with open(to, "wb") as f:
+            f.write(data)
+    return 0
+
+
+def dav_path(amiga_path):
+    """DH0:dir/file -> /DH0/dir/file, the volume list's own spelling."""
+    vol, _, rest = amiga_path.partition(":")
+    if not _:
+        return "/" + urllib.parse.quote(amiga_path.lstrip("/"))
+    return "/" + urllib.parse.quote(vol) + "/" + urllib.parse.quote(rest)
+
+
+def cmd_shot(a, args):
+    to = "screen.png"
+    if args[:1] == ["-o"]:
+        to = args[1]
+    r = a.request("GET", "/screen.png")
+    if r.status != 200:
+        return a.refused(r, "/screen.png")
+    data = r.read()
+    if to == "-":
+        out(data)
+    else:
+        with open(to, "wb") as f:
+            f.write(data)
+    say(file=to, bytes=len(data), screen=r.getheader("X-Amiga-Screen"))
+    return 0
+
+
+def cmd_input(a, args):
+    if not args:
+        sys.stderr.write("amiga input: type TEXT | key NAME | click X Y [right]\n")
+        return 2
+    what = args[0]
+    if what == "type":
+        p = q(type=" ".join(args[1:]))
+    elif what == "key":
+        p = q(key=args[1])
+    elif what == "click":
+        p = q(click="%s,%s" % (args[1], args[2]),
+              button=args[3] if len(args) > 3 else None)
+    else:
+        sys.stderr.write("amiga input: type, key or click\n")
+        return 2
+    return simple(a, "POST", "/input?" + p)
+
+
+def cmd_reboot(a, args):
+    r = a.request("POST", "/reboot")
+    if r.status != 202:
+        return a.refused(r, "/reboot")
+    out(r.read())
+    a.conn = None
+    if "--wait" not in args:
+        return 0
+    t0 = time.time()
+    time.sleep(3)
+    while time.time() - t0 < 600:
+        try:
+            b = Amiga("%s:%d" % (a.host, a.port), 5)
+            if b.request("GET", "/api").status == 200:
+                say(reboot="back", downtime_s="%.1f" % (time.time() - t0))
+                return 0
+        except Down:
+            pass
+        time.sleep(2)
+    say(reboot="not_back", waited_s=600)
+    return EXIT_DOWN
+
+
+def main(argv):
+    host = os.environ.get("AMIGA_HOST", "")
+    timeout = 30.0
+    args = list(argv)
+    while args and args[0].startswith("-") and args[0] != "--":
+        o = args.pop(0)
+        if o == "-H":
+            host = args.pop(0)
+        elif o in ("-h", "--help"):
+            sys.stdout.write(__doc__)
+            return 0
+        else:
+            sys.stderr.write("amiga: unknown option %s\n" % o)
+            return 2
+    if not args:
+        sys.stdout.write(__doc__)
+        return 2
+    if not host:
+        sys.stderr.write("amiga: no host: -H host[:port] or AMIGA_HOST\n")
+        return 2
+
+    a = Amiga(host, timeout)
+    verb, rest = args[0], args[1:]
+    try:
+        if verb == "run":
+            return cmd_run(a, rest)
+        if verb in ("info", "tasks", "api"):
+            return simple(a, "GET", "/" + verb)
+        if verb == "jobs":
+            return simple(a, "GET", "/jobs" + ("/" + rest[0] if rest else ""))
+        if verb == "kill":
+            return simple(a, "DELETE", "/jobs/" + rest[0])
+        if verb == "signal":
+            return simple(a, "POST", "/signal?" +
+                          q(task=rest[0], sig=rest[1] if len(rest) > 1 else None))
+        if verb == "shot":
+            return cmd_shot(a, rest)
+        if verb == "input":
+            return cmd_input(a, rest)
+        if verb == "put":
+            with open(rest[0], "rb") as f:
+                return simple(a, "PUT", dav_path(rest[1]), body=f.read())
+        if verb == "get":
+            return simple(a, "GET", dav_path(rest[0]), to=rest[1])
+        if verb == "reboot":
+            return cmd_reboot(a, rest)
+    except Down as e:
+        say(amiga="down", host=host, reason=str(e).replace(" ", "_"))
+        return EXIT_DOWN
+    except (IndexError, ValueError):
+        sys.stderr.write("amiga %s: missing or bad arguments; amiga --help\n" % verb)
+        return 2
+    sys.stderr.write("amiga: unknown command %s; amiga --help\n" % verb)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

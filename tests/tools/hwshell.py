@@ -3,6 +3,12 @@
 
     tests/tools/hwshell.py ADDRESS PORT [-t SECONDS] < commands
 
+USE tools/amiga INSTEAD for anything that is not a Shell session: `tools/amiga
+-H ADDRESS:PORT run -- <command>` streams the output, exits with the command's
+RC and needs no prompt token; it also takes screenshots, sends input, lists
+tasks and reboots.  Start at `GET /api`.  This script is for what needs one
+Shell across several commands: a CD, a variable, an Assign made earlier.
+
 WHAT IT IS FOR
 
   tools/amiberry-run.sh drives a guest by building a drive and booting it.

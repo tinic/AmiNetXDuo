@@ -17,4 +17,9 @@
    only if ColdReboot() does, which it does not on a real machine. */
 VOID tool_reboot(VOID);
 
+/* ACTION_FLUSH to every volume and no restart.  The number of volumes, or -1
+   when one refused (its name into `failed`, which may be NULL).  Every volume
+   is asked either way. */
+LONG tool_reboot_flush(char *failed, ULONG cap);
+
 #endif /* AMINETXDUO_TOOL_REBOOT_H */

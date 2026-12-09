@@ -38,6 +38,7 @@ int main(void)
     reason(101, "Switching Protocols");
     reason(200, "OK");
     reason(201, "Created");
+    reason(202, "Accepted");
     reason(204, "No Content");
     reason(206, "Partial Content");
     reason(207, "Multi-Status");

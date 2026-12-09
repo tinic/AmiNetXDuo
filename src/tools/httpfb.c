@@ -36,6 +36,7 @@
 
 #include <proto/graphics.h>
 #include <proto/intuition.h>
+#include <proto/keymap.h>
 
 #define FB_MAX_DEPTH        RFB_MAX_DEPTH
 #define FB_MAX_COLOURS      (1U << FB_MAX_DEPTH)
@@ -3635,5 +3636,416 @@ VOID http_fb_evict(UWORD code)
             break;
 
         at += (unsigned long)sent;
+    }
+}
+
+/* ------------------------------------------------------------ screenshot -- */
+
+/* /screen.png's half.  One picture, read a band at a time between passes of
+   the loop: the front screen is locked for the band and let go before a byte
+   of it reaches the socket, exactly as a console pass holds it.  Nothing is
+   kept between bands but the Screen pointer, and that only to compare: each
+   band finds the front screen again and refuses one that is not this one. */
+
+static struct Screen *shot_sc;
+static FbGeometry     shot_geom;
+static UBYTE          shot_pal[3U * 256U];
+static UBYTE          shot_rtg;
+static UBYTE          shot_libs;        /* fb_open_libraries() was ours     */
+static UBYTE         *shot_idx;         /* one row of indices, planar       */
+
+VOID http_fb_shot_end(VOID)
+{
+    ami_free(shot_idx);
+    shot_idx = NULL;
+    shot_sc  = NULL;
+
+    if (shot_libs)
+    {
+        fb_close_libraries();
+        shot_libs = 0;
+    }
+}
+
+/* The front screen, held, with the geometry checked; NULL with fb_why set.
+   `*ilock` is set when it is held by LockIBase() rather than a public lock. */
+static struct Screen *shot_hold(BOOL *pub, ULONG *ilock, FbGeometry *g)
+{
+    struct Screen *sc = fb_lock_front(pub);
+
+    *ilock = 0;
+    if (sc == NULL)
+    {
+        fb_say("there is no screen");
+        return NULL;
+    }
+
+    if (!*pub)
+    {
+        *ilock = LockIBase(0);
+        if (!fb_listed(sc))
+        {
+            UnlockIBase(*ilock);
+            fb_say("the screen closed");
+            return NULL;
+        }
+    }
+
+    if (fb_geometry_of(sc->RastPort.BitMap, &sc->ViewPort, g, *pub) !=
+        FB_GEOM_OK)
+    {
+        if (fb_refuse_why != NULL)
+            fb_say(fb_refuse_why);
+        if (*pub)
+            UnlockPubScreen(NULL, sc);
+        else
+            UnlockIBase(*ilock);
+        return NULL;
+    }
+
+    return sc;
+}
+
+static VOID shot_release(struct Screen *sc, BOOL pub, ULONG ilock)
+{
+    if (pub)
+        UnlockPubScreen(NULL, sc);
+    else
+        UnlockIBase(ilock);
+}
+
+BOOL http_fb_shot_begin(HttpFbShot *s)
+{
+    struct Screen *sc;
+    ULONG          ilock;
+    BOOL           pub;
+    ULONG          i;
+
+    http_fb_shot_end();
+    fb_why[0] = '\0';
+
+    /* /info asks without -C, which opened nothing. */
+    if (IntuitionBase == NULL)
+    {
+        if (!fb_open_libraries())
+        {
+            fb_close_libraries();
+            return FALSE;
+        }
+        shot_libs = 1;
+    }
+
+    sc = shot_hold(&pub, &ilock, &shot_geom);
+    if (sc == NULL)
+    {
+        http_fb_shot_end();
+        return FALSE;
+    }
+
+    s->width   = shot_geom.width;
+    s->height  = shot_geom.height;
+    s->depth   = shot_geom.depth;
+    s->format  = (UBYTE)shot_geom.format;
+    shot_rtg   = (UBYTE)RFB_FMT_IS_CHUNKY(shot_geom.format);
+    s->colours = 0;
+
+    /* A card's pixels come back as RGB from the card's own library, which
+       must not be called under LockIBase(). */
+    if (shot_rtg && !pub)
+    {
+        shot_release(sc, pub, ilock);
+        fb_say("the front screen is a private RTG screen");
+        http_fb_shot_end();
+        return FALSE;
+    }
+
+    if (shot_rtg || shot_geom.format == RFB_FMT_HAM6 ||
+        shot_geom.format == RFB_FMT_HAM8)
+    {
+        s->type = HTTP_FB_SHOT_RGB;
+        if (!shot_rtg)
+            (VOID)fb_read_palette(sc->ViewPort.ColorMap,
+                                  fb_colours(&shot_geom), shot_pal);
+    }
+    else
+    {
+        ULONG n = fb_colours(&shot_geom);
+
+        memset(shot_pal, 0, sizeof(shot_pal));
+        (VOID)fb_read_palette(sc->ViewPort.ColorMap, n, shot_pal);
+
+        /* Extra Half-Brite: 32..63 are 0..31 at half brightness. */
+        if (shot_geom.format == RFB_FMT_EHB)
+        {
+            for (i = 0; i < 96UL; i++)
+                shot_pal[96UL + i] = (UBYTE)(shot_pal[i] >> 1);
+            n = 64;
+        }
+
+        s->type    = HTTP_FB_SHOT_INDEXED;
+        s->colours = (UWORD)n;
+    }
+
+    shot_sc = sc;
+    shot_release(sc, pub, ilock);
+
+    s->pal = shot_pal;
+
+    if (!shot_rtg)
+    {
+        shot_idx = (UBYTE *)ami_alloc((ULONG)shot_geom.width + 16UL);
+        if (shot_idx == NULL)
+        {
+            fb_say("no memory for a row");
+            http_fb_shot_end();
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
+/* A planar row as one index a byte. */
+static VOID shot_row_indices(struct BitMap *bm, UWORD y)
+{
+    UWORD x8;
+    UWORD p;
+    ULONG off = (ULONG)y * shot_geom.row_stride;
+    UWORD bytes = (UWORD)((shot_geom.width + 7U) / 8U);
+
+    memset(shot_idx, 0, (size_t)bytes * 8U);
+
+    for (p = 0; p < shot_geom.depth; p++)
+    {
+        const UBYTE *plane = (const UBYTE *)bm->Planes[p] + off;
+        UBYTE        bit = (UBYTE)(1U << p);
+        UBYTE       *o = shot_idx;
+
+        for (x8 = 0; x8 < bytes; x8++, o += 8)
+        {
+            UBYTE b = plane[x8];
+
+            if (b == 0)
+                continue;
+            if (b & 0x80) o[0] |= bit;
+            if (b & 0x40) o[1] |= bit;
+            if (b & 0x20) o[2] |= bit;
+            if (b & 0x10) o[3] |= bit;
+            if (b & 0x08) o[4] |= bit;
+            if (b & 0x04) o[5] |= bit;
+            if (b & 0x02) o[6] |= bit;
+            if (b & 0x01) o[7] |= bit;
+        }
+    }
+}
+
+/* Indices into PNG's packing, `bits` a pixel, high bits first. */
+static VOID shot_pack(UBYTE *dst, UBYTE bits)
+{
+    UWORD x;
+    UWORD w = shot_geom.width;
+
+    if (bits == 8)
+    {
+        memcpy(dst, shot_idx, (size_t)w);
+        return;
+    }
+
+    memset(dst, 0, (size_t)((w * bits + 7U) / 8U));
+    for (x = 0; x < w; x++)
+    {
+        UWORD at = (UWORD)(x * bits);
+
+        dst[at >> 3] |= (UBYTE)(shot_idx[x] << (8U - bits - (at & 7U)));
+    }
+}
+
+/* Hold-And-Modify back to RGB.  A row starts from colour 0, as the display
+   does at its left edge. */
+static VOID shot_ham(UBYTE *dst)
+{
+    BOOL  ham8 = (BOOL)(shot_geom.format == RFB_FMT_HAM8);
+    UBYTE r = shot_pal[0], g = shot_pal[1], b = shot_pal[2];
+    UWORD x;
+
+    for (x = 0; x < shot_geom.width; x++)
+    {
+        UBYTE v = shot_idx[x];
+        UBYTE ctl, data, full;
+
+        if (ham8)
+        {
+            ctl  = (UBYTE)(v >> 6);
+            data = (UBYTE)(v & 63U);
+        }
+        else
+        {
+            ctl  = (UBYTE)(v >> 4);
+            data = (UBYTE)(v & 15U);
+        }
+
+        /* The new upper bits of one channel.  HAM6's four become eight by
+           repeating them; HAM8's six keep the old low two. */
+        if (ctl == 0)
+        {
+            r = shot_pal[data * 3U];
+            g = shot_pal[data * 3U + 1U];
+            b = shot_pal[data * 3U + 2U];
+        }
+        else
+        {
+            UBYTE *ch = (ctl == 1) ? &b : (ctl == 2) ? &r : &g;
+
+            full = ham8 ? (UBYTE)((data << 2) | (*ch & 3U))
+                        : (UBYTE)((data << 4) | data);
+            *ch = full;
+        }
+
+        *dst++ = r;
+        *dst++ = g;
+        *dst++ = b;
+    }
+}
+
+BOOL http_fb_shot_rows(UWORD y0, UWORD rows, UBYTE *dst, ULONG stride,
+                       UBYTE bits)
+{
+    struct Screen *sc;
+    FbGeometry     now;
+    ULONG          ilock;
+    BOOL           pub;
+    BOOL           ok = TRUE;
+    UWORD          y;
+
+    if (shot_sc == NULL)
+        return FALSE;
+
+    sc = shot_hold(&pub, &ilock, &now);
+    if (sc == NULL)
+        return FALSE;
+
+    if (sc != shot_sc || !fb_geometry_same(&now, &shot_geom) ||
+        (shot_rtg && !pub))
+    {
+        shot_release(sc, pub, ilock);
+        fb_say("the screen changed while it was being read");
+        return FALSE;
+    }
+
+    if (y0 + (ULONG)rows > shot_geom.height)
+        rows = (UWORD)(shot_geom.height - y0);
+
+    if (shot_rtg)
+    {
+        ok = http_rtg_read_rgb(&sc->RastPort, shot_geom.width, y0, rows,
+                               dst, stride);
+        if (!ok)
+            fb_say("the card would not read back as RGB");
+    }
+    else
+    {
+        for (y = 0; y < rows; y++)
+        {
+            shot_row_indices(sc->RastPort.BitMap, (UWORD)(y0 + y));
+            if (shot_geom.format == RFB_FMT_HAM6 ||
+                shot_geom.format == RFB_FMT_HAM8)
+                shot_ham(dst + (ULONG)y * stride);
+            else
+                shot_pack(dst + (ULONG)y * stride, bits);
+        }
+    }
+
+    shot_release(sc, pub, ilock);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ /input -- */
+
+struct Library *KeymapBase;
+
+/* The units the pointer is scaled by, for the front screen as it is now. */
+static BOOL fb_input_units(VOID)
+{
+    struct Screen *sc;
+    ULONG          ilock = 0;
+    BOOL           pub;
+
+    sc = fb_lock_front(&pub);
+    if (sc == NULL)
+        return FALSE;
+
+    if (!pub)
+        ilock = LockIBase(0);
+    if (pub || fb_listed(sc))
+        fb_display_units(sc);
+    shot_release(sc, pub, ilock);
+
+    return TRUE;
+}
+
+BOOL http_fb_input_ready(VOID)
+{
+    return fb_in_open;
+}
+
+VOID http_fb_input_key(UWORD raw, UWORD qual)
+{
+    fb_inject_key((rfb_s32)raw, (rfb_s32)qual, TRUE);
+    fb_inject_key((rfb_s32)raw, (rfb_s32)qual, FALSE);
+}
+
+/* Through the keymap that is in use, so "@" is whatever key makes "@" on
+   this machine.  The number of keystrokes, or -1 when one does not map. */
+LONG http_fb_input_text(const char *text, ULONG len, UWORD qual)
+{
+    UBYTE pairs[16];
+    ULONG i;
+    LONG  done = 0;
+
+    if (KeymapBase == NULL)
+        KeymapBase = OpenLibrary((CONST_STRPTR)"keymap.library", 37);
+    if (KeymapBase == NULL)
+        return -1;
+
+    for (i = 0; i < len; i++)
+    {
+        LONG n = MapANSI((CONST_STRPTR)&text[i], 1, (STRPTR)pairs,
+                         (LONG)(sizeof(pairs) / 2U), NULL);
+        LONG k;
+
+        if (n <= 0)
+            return -1;
+
+        /* A dead key and the key after it come back as two strokes. */
+        for (k = 0; k < n; k++)
+        {
+            http_fb_input_key(pairs[k * 2], (UWORD)(pairs[k * 2 + 1] | qual));
+            done++;
+        }
+    }
+
+    return done;
+}
+
+/* A press and a release at (x, y) on the front screen. */
+BOOL http_fb_input_click(LONG x, LONG y, BOOL right)
+{
+    rfb_s32 mask = right ? (rfb_s32)RFB_BUTTON_RIGHT : (rfb_s32)RFB_BUTTON_LEFT;
+
+    if (!fb_input_units())
+        return FALSE;
+
+    fb_inject_pointer((rfb_s32)x, (rfb_s32)y);
+    fb_inject_buttons(mask);
+    fb_inject_buttons(0);
+    return TRUE;
+}
+
+VOID http_fb_input_close(VOID)
+{
+    if (KeymapBase != NULL)
+    {
+        CloseLibrary(KeymapBase);
+        KeymapBase = NULL;
     }
 }

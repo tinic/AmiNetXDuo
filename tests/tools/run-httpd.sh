@@ -3,6 +3,18 @@
 # pointed at it.
 # The a2065.device driver is not ours to ship: AMINETXDUO_A2065=<path>, or
 # drop a copy in build/a2065.device.
+#
+# -A also turns on -T and -C and runs tests/tools/httpd-agent-check.py against
+# the guest: discovery from / through /api, every endpoint, /screen.png
+# decoded, a requester answered through /input.  It stages C:Version, C:Wait
+# and C:RequestChoice from AMINETXDUO_WB_C (a Workbench C drawer; default the
+# lab's Classic WB copy).  -R adds one real reboot through POST /reboot, with
+# a file written just before it read back after it.  Output key=value, exit
+# status that of the check.
+#
+# -P HOST runs the probes and the check from HOST over ssh.  A guest bridged
+# with pcap answers the LAN but never the host whose interface it shares,
+# which is every host Amiberry runs on here.
 # SPDX-License-Identifier: MIT
 
 set -euo pipefail
@@ -22,8 +34,14 @@ BUILD="${AMINETXDUO_BUILD:-build/cm}"
 BOARD="${AMINETXDUO_HTTPD_BOARD:-a2065}"
 IFDEVICE="${AMINETXDUO_IFDEVICE:-a2065.device}"
 
-while getopts "t:a:p:b:B:m:g:N:" opt; do
+AGENT=0
+AGENT_REBOOT=0
+PEER="${AMINETXDUO_HTTPD_PEER:-}"
+while getopts "t:a:p:b:B:m:g:N:ARP:" opt; do
     case "$opt" in
+        P) PEER="$OPTARG" ;;
+        A) AGENT=1 ;;
+        R) AGENT=1; AGENT_REBOOT=1 ;;
         N) BOARD="$OPTARG" ;;
         t) WINDOW="$OPTARG" ;;
         a) ADDRESS="$OPTARG" ;;
@@ -32,7 +50,7 @@ while getopts "t:a:p:b:B:m:g:N:" opt; do
         B) BACKEND="$OPTARG" ;;
         m) MODEL="$OPTARG" ;;
         g) GATEWAY="$OPTARG" ;;
-        *) echo "usage: $0 [-t seconds] [-a address] [-p port] [-b builddir] [-B backend] [-m model]" >&2; exit 2 ;;
+        *) echo "usage: $0 [-t seconds] [-a address] [-p port] [-b builddir] [-B backend] [-m model] [-A] [-R] [-P peer]" >&2; exit 2 ;;
     esac
 done
 
@@ -88,6 +106,18 @@ echo "in a drawer" > "$STAGE/Public/Docs/notes.txt"
 : > "$STAGE/Public/empty.dat"
 dd if=/dev/urandom of="$STAGE/Public/blob.bin" bs=1024 count=512 status=none
 
+HTTPD_ARGS="PORT $PORT -F FILEPAGE=DH0:files.html TRACE"
+EXTRA=()
+if [ "$AGENT" = 1 ]; then
+    WB_C="${AMINETXDUO_WB_C:-$HOME/amiga-assets/classicwb/snapshots/full/tree/C}"
+    for f in Version Wait RequestChoice; do
+        [ -f "$WB_C/$f" ] || { echo "missing $WB_C/$f: set AMINETXDUO_WB_C" >&2; exit 2; }
+        EXTRA+=("$WB_C/$f")
+    done
+    EXTRA+=("$ROOT/src/tools/web/shell.html" "$ROOT/src/tools/web/console.html")
+    HTTPD_ARGS="PORT $PORT -F FILEPAGE=DH0:files.html -T PAGE=DH0:shell.html -C CONSOLEPAGE=DH0:console.html"
+fi
+
 echo "==> serving every mounted volume on http://$ADDRESS:$PORT/ for ${WINDOW}s"
 echo "==> file manager at http://$ADDRESS:$PORT/files"
 
@@ -97,20 +127,27 @@ HD="$ROOT/build/amiberry-testhd-$AMINETXDUO_RUN_TAG"
 set +e
 "$ROOT/tools/amiberry-run.sh" -N "$BOARD" -B "$BACKEND" -m "$MODEL" -t "$WINDOW" \
     -I "$TOOLS/AddNetInterface" \
-    -a "PORT $PORT -F FILEPAGE=DH0:files.html TRACE" \
+    -a "$HTTPD_ARGS" \
     "$TOOLS/httpd" "$STAGE/devs" "$STAGE/libs" "$STAGE/Public" \
-    "$FILEPAGE" "$FILEPAGEGZ" &
+    "$FILEPAGE" "$FILEPAGEGZ" ${EXTRA[@]+"${EXTRA[@]}"} &
 RUNNER=$!
 set -e
+
+# curl from here, or from the peer.
+probe() {
+    if [ -n "$PEER" ]; then
+        ssh -o BatchMode=yes "$PEER" curl -s -m 4 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null
+    else
+        curl -s -m 4 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null
+    fi
+}
 
 ANSWERED=no
 for _ in $(seq 1 "$((WINDOW / 2))"); do
     sleep 2
     kill -0 "$RUNNER" 2>/dev/null || break
-    if curl -s -m 4 -o /dev/null -w '%{http_code}' \
-            "http://$ADDRESS:$PORT/" 2>/dev/null | grep -q '^200$' &&
-       curl -s -m 4 -o /dev/null -w '%{http_code}' \
-            "http://$ADDRESS:$PORT/files" 2>/dev/null | grep -q '^200$'; then
+    if probe "http://$ADDRESS:$PORT/" | grep -q '^200$' &&
+       probe "http://$ADDRESS:$PORT/files" | grep -q '^200$'; then
         ANSWERED=yes
         break
     fi
@@ -118,13 +155,39 @@ done
 
 if [ "$ANSWERED" = yes ]; then
     echo "==> the guest answered GET / and GET /files from this host"
-    got=$(curl -s -m 8 -o /dev/null -w '%{http_code}' \
-              "http://$ADDRESS:$PORT/files" 2>/dev/null || true)
+    got=$(probe "http://$ADDRESS:$PORT/files" || true)
     [ "$got" = 200 ] || {
         echo "!! GET /files answered ${got:-nothing}" >&2
         ANSWERED=no
     }
     echo "==> point a client at http://$ADDRESS:$PORT/ now; DH0: is /DH0/"
+    if [ "$AGENT" = 1 ]; then
+        AGENT_OUT="$ROOT/build/httpd-agent-out"
+        set +e
+        REBOOT_ARG=()
+        [ "$AGENT_REBOOT" = 0 ] || REBOOT_ARG=(--reboot)
+        if [ -n "$PEER" ]; then
+            # The checker and the client it calls, under ~/ai on the peer.
+            PEER_DIR="ai/httpd-agent-check-$AMINETXDUO_RUN_TAG"
+            ssh -o BatchMode=yes "$PEER" mkdir -p "$PEER_DIR/tools" "$PEER_DIR/tests/tools"
+            scp -q "$ROOT/tools/amiga" "$PEER:$PEER_DIR/tools/amiga"
+            scp -q "$ROOT/tests/tools/httpd-agent-check.py" "$PEER:$PEER_DIR/tests/tools/"
+            ssh -o BatchMode=yes "$PEER" python3 "$PEER_DIR/tests/tools/httpd-agent-check.py" \
+                "$ADDRESS" "$PORT" "$PEER_DIR/out" ${REBOOT_ARG[@]+"${REBOOT_ARG[@]}"}
+            AGENT_RC=$?
+            mkdir -p "$AGENT_OUT"
+            scp -q "$PEER:$PEER_DIR/out/*" "$AGENT_OUT/" 2>/dev/null
+            ssh -o BatchMode=yes "$PEER" rm -rf "$PEER_DIR"
+        else
+            python3 "$ROOT/tests/tools/httpd-agent-check.py" "$ADDRESS" "$PORT" \
+                "$AGENT_OUT" ${REBOOT_ARG[@]+"${REBOOT_ARG[@]}"}
+            AGENT_RC=$?
+        fi
+        set -e
+        echo "agent_check_rc=$AGENT_RC"
+        echo "agent_check_out=$AGENT_OUT"
+        [ "$AGENT_RC" = 0 ] || ANSWERED=no
+    fi
 else
     echo "!! the guest never answered from this host" >&2
 fi
