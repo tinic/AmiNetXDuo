@@ -7,6 +7,24 @@ are history.
 
 ## Unreleased
 
+- The fat stack is built with profile-guided optimisation. The profile is
+  trained in an emulator. A1200 with PiStorm32 and Emu68, before and after:
+
+  | | before | after |
+  |---|---|---|
+  | HTTPS download, 64 MB | 29.48 s | 27.22 s |
+  | UDP send | 518.6 Mbit/s | 687 Mbit/s |
+  | 8 uploads in 1 KB writes | 65.0 Mbit/s | 81.6 Mbit/s |
+  | Loopback | 533.5 Mbit/s | 563.1 Mbit/s |
+  | Download | 919.8 Mbit/s | 925.2 Mbit/s |
+  | CPU per MB downloaded | 7.51 ms | 6.87 ms |
+  | Upload | 899.4 Mbit/s | 899.6 Mbit/s |
+
+- The fat files are larger: bsdsocket.library 481,448 -> 589,708 bytes,
+  tls.library 228,360 -> 262,688, anxnet.device 67,816 -> 69,256,
+  anxgenet.device 37,852 -> 52,124. The full, minimal and micro stacks do
+  not change.
+
 - The web console shows full-screen games and 3D programs on a graphics
   card, for example Unreal with ogles2.library on a PiStorm.
 
