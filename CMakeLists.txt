@@ -210,6 +210,46 @@ set(AMINETXDUO_PGO_DIR "${CMAKE_SOURCE_DIR}/pgo/profile" CACHE PATH
     "The .gcda files an AMINETXDUO_PGO=USE build reads")
 set(AMINETXDUO_PGO_OUT "RAM:anxpgo" CACHE STRING
     "The AmigaOS directory the images of an AMINETXDUO_PGO=GENERATE build write to")
+# AMINETXDUO_PGO_MODE: who decides what is built for speed.
+#
+#   keep      the flavour does, as without PGO: its -O level (AMINETXDUO_OPT),
+#             and at -Os the hand-kept AMINETXDUO_HOT_SOURCES at -O2.  The
+#             profile orders and inlines inside that, and
+#             -fprofile-partial-training keeps code the training never
+#             entered at the flavour's level.
+#   hot-cold  the profile does.  Everything that goes into a profiled image is
+#             compiled at -O2 WITHOUT -fprofile-partial-training, so gcc
+#             builds what the training ran for speed and everything else for
+#             size, function by function and block by block; the hand-kept
+#             list is off.  This is the mode for a size-budgeted flavour: -Os
+#             was a guess about every function, and this replaces the guess.
+#
+# The mode is separate from AMINETXDUO_OPT because the flavour stays what it
+# is -- its drawer, its CPU, its budgets, and the level of what is NOT
+# profiled (the commands' own objects, anxwifipi.device).  It applies to
+# GENERATE as well as USE: the early inliner runs before the counters are
+# placed and works differently at -Os and -O2, so a profile taken at one level
+# does not fit the functions of the other.
+set(AMINETXDUO_PGO_MODE "keep" CACHE STRING
+    "With PGO, who decides speed against size: keep (the flavour) or hot-cold (the profile)")
+set_property(CACHE AMINETXDUO_PGO_MODE PROPERTY STRINGS keep hot-cold)
+if(NOT AMINETXDUO_PGO_MODE MATCHES "^(keep|hot-cold)$")
+    message(FATAL_ERROR "AMINETXDUO_PGO_MODE=${AMINETXDUO_PGO_MODE} is not keep or hot-cold.")
+endif()
+set(_pgo_hot_cold OFF)
+if(NOT AMINETXDUO_PGO STREQUAL "OFF" AND AMINETXDUO_PGO_MODE STREQUAL "hot-cold")
+    set(_pgo_hot_cold ON)
+    # Every archive and both libraries.  AMINETXDUO_OPT_FLAG is left alone:
+    # the commands and anxwifipi.device add it after this and stay at the
+    # flavour's level; aminetxduo_pgo_image() gives the profiled devices -O2.
+    # The level only: the -flto and -fno-ident added above stay.
+    string(REGEX REPLACE "-Os( -freorder-blocks-algorithm=stc)?" "-O2"
+           CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+    set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}"
+        CACHE STRING "C flags for Release builds" FORCE)
+    # A normal variable, which the option() further down leaves alone.
+    set(AMINETXDUO_HOT_O2 OFF)
+endif()
 if(NOT AMINETXDUO_PGO MATCHES "^(OFF|GENERATE|USE)$")
     message(FATAL_ERROR "AMINETXDUO_PGO=${AMINETXDUO_PGO} is not OFF, GENERATE or USE.")
 endif()
@@ -225,16 +265,22 @@ elseif(AMINETXDUO_PGO STREQUAL "USE")
         message(FATAL_ERROR "AMINETXDUO_PGO_DIR=${AMINETXDUO_PGO_DIR} is not a directory.")
     endif()
     # A function changed since the profile run is built without its profile.
-    # -fprofile-partial-training: the training run is a few transfers, not
-    # every path of the stack, and without it a function the run never
-    # entered is optimised for size.  -fprofile-correction: the counters are
+    # -fprofile-partial-training (mode keep): the training run is a few
+    # transfers, not every path of the stack, and without it a function the
+    # run never entered is optimised for size -- which is what mode hot-cold
+    # asks for.  -fprofile-correction: the counters are
     # -fprofile-update=single in a library that many tasks enter, so a count
     # can be a little off its neighbours, and gcc smooths that instead of
     # warning about each one.
     set(_pgo_use "-fprofile-use=${AMINETXDUO_PGO_DIR}"
                  "-fprofile-prefix-path=${CMAKE_BINARY_DIR}"
-                 -fprofile-partial-training -fprofile-correction
+                 -fprofile-correction
                  -Wno-error=coverage-mismatch)
+    # -DAMINETXDUO_PGO_NO_PARTIAL=ON is mode keep without it: the build to
+    # compare against when asking what the flag costs in bytes.
+    if(NOT _pgo_hot_cold AND NOT AMINETXDUO_PGO_NO_PARTIAL)
+        list(APPEND _pgo_use -fprofile-partial-training)
+    endif()
     add_compile_options(${_pgo_use})
     add_link_options(${_pgo_use})
     add_compile_definitions(AMINETXDUO_PGO_USE)
@@ -261,6 +307,12 @@ function(aminetxduo_pgo_image target image)
     target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/include")
     target_compile_definitions(${target} PRIVATE
         "AMINETXDUO_PGO_IMAGE=\"${image}\"")
+    # Mode hot-cold: the image's own objects at -O2 like the archives it
+    # links.  A device adds AMINETXDUO_OPT_FLAG to its objects itself, and
+    # this comes after it.
+    if(_pgo_hot_cold)
+        target_compile_options(${target} PRIVATE -O2)
+    endif()
     if(AMINETXDUO_PGO STREQUAL "GENERATE")
         set_source_files_properties("${_pgo_src}" TARGET_DIRECTORY ${target}
             PROPERTIES COMPILE_OPTIONS "-fno-lto;-fno-profile-arcs")
