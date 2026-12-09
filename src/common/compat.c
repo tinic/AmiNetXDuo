@@ -356,12 +356,19 @@ ULONG ami_millis(VOID)
      * Two calls more than ~100 minutes apart lose a whole wrap, and the
      * counter cannot survive that. Any caller that watches a clock calls more
      * often.
+     *
+     * A reading behind the last one (ami_eclock_behind(), compat.h) is no
+     * time, and the last one stays the base: the clock stays monotonic, and
+     * does not jump ~100 minutes.
      */
     Forbid();
 
     ReadEClock(&ev);
-    delta           = ev.ev_lo - ami_eclock_last.ev_lo;
-    ami_eclock_last = ev;
+    delta = ev.ev_lo - ami_eclock_last.ev_lo;
+    if (ami_eclock_behind(ami_eclock_last.ev_lo, ev.ev_lo, ami_eclock_hz))
+        delta = 0UL;
+    else
+        ami_eclock_last = ev;
 
     /* Whole seconds convert exactly and keep the operands of the fine step
        small. What is left is under one second, so rem * 1000 cannot overflow. */

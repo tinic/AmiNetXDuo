@@ -12,6 +12,7 @@
 #define AMINETXDUO_COMMON_TEST_DEVICES_TIMER_H
 
 #include <exec/types.h>
+#include <exec/io.h>
 
 struct timeval
 {
@@ -25,8 +26,15 @@ struct EClockVal
     ULONG ev_lo;
 };
 
+struct timerequest
+{
+    struct IORequest tr_node;
+    struct timeval   tr_time;
+};
+
 #define TIMERNAME      "timer.device"
 #define UNIT_VBLANK    1
 #define UNIT_MICROHZ   0
+#define UNIT_ECLOCK    2
 
 #endif

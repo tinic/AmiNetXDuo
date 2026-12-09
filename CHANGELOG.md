@@ -7,6 +7,13 @@ are history.
 
 ## Unreleased
 
+- iperf no longer reports a short transfer as about 100 minutes at a few
+  Kbit/s. This occurred on an A3000 with a 68060 at 100 MHz. timer.device
+  can give an E-Clock value that is a little smaller than the value before
+  it, and the stack counted this as one full turn of the clock. The stack
+  clock, the network timers, TLS timeouts and traceroute now ignore such a
+  step.
+
 - The fat stack is built with profile-guided optimisation. The profile is
   trained in an emulator. A1200 with PiStorm32 and Emu68, before and after:
 

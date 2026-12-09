@@ -90,6 +90,21 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_link_libraries(test_ami_random PRIVATE Threads::Threads)
 
     add_test(NAME ami_random COMMAND test_ami_random)
+
+    # ami_millis(), the E-Clock millisecond clock.  compat.c is #included
+    # whole, as ami_random.c is above, and ReadEClock() is a reading the test
+    # sets: a step back of one CIA period must not count as a 32-bit wrap.
+    add_executable(test_compat_clock test/test_compat_clock.c)
+
+    target_include_directories(test_compat_clock PRIVATE
+        "${CMAKE_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/shim"
+        "${CMAKE_SOURCE_DIR}/src/config/test/shim")
+
+    target_compile_options(test_compat_clock PRIVATE -Wall -Wextra)
+
+    add_test(NAME compat_clock COMMAND test_compat_clock)
 endif()
 
 # Same reason as src/config: every Shell command in src/tools/ links this and

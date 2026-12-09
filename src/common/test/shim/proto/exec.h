@@ -39,8 +39,17 @@ void         FreeVec(APTR memory);
 #define MEMF_PUBLIC     (1UL << 0)
 #define MEMF_CHIP       (1UL << 1)
 #define MEMF_FAST       (1UL << 2)
+#define MEMF_CLEAR      (1UL << 16)
 #define MEMF_LARGEST    (1UL << 17)
 #define MEMF_TOTAL      (1UL << 19)
+
+/* compat.c: its timer.device open and the signal helpers beside it. */
+struct IORequest;
+BYTE AllocSignal(LONG signalNum);
+void FreeSignal(LONG signalNum);
+BYTE OpenDevice(CONST_STRPTR devName, ULONG unit, struct IORequest *ioRequest,
+                ULONG flags);
+void CloseDevice(struct IORequest *ioRequest);
 
 void InitSemaphore(struct SignalSemaphore *sem);
 void ObtainSemaphore(struct SignalSemaphore *sem);
