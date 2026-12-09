@@ -53,11 +53,26 @@ runs:
     - name: Enable compiler cache
       shell: bash
       run: |
+        # ccache only makes the build faster, so a runner that cannot get it
+        # builds without it.  The hosted image's package lists sometimes lack
+        # it after an update that reports success ("Unable to locate package
+        # ccache", 2026-12-09, twice in one day), so the update is retried
+        # before the step gives up on the cache.
         if ! command -v ccache >/dev/null 2>&1; then
           sudo rm -f /etc/apt/sources.list.d/*google*.list \
                      /etc/apt/sources.list.d/*google*.sources
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ccache
+          for try in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq ccache; then
+              break
+            fi
+            echo "ccache_install=retry try=$try"
+            sleep 15
+          done
+        fi
+        if ! command -v ccache >/dev/null 2>&1; then
+          echo "::warning::ccache is not available on this runner; building without the compiler cache"
+          echo "ccache=off reason=install_failed"
+          exit 0
         fi
         mkdir -p "$HOME/.cache/aminetxduo/ccache"
         ccache --set-config "cache_dir=$HOME/.cache/aminetxduo/ccache"
