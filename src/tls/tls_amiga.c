@@ -18,6 +18,7 @@
 #include <proto/exec.h>
 #include <proto/timer.h>
 
+#include "aminetxduo/compat.h"
 #include "aminetxduo/random.h"
 
 #include "tls.h"
@@ -27,6 +28,7 @@ struct Device                     *ami_tls_timer_base;   /* declared in tls.h */
 static struct timerequest          ami_tls_req;
 static struct MsgPort              ami_tls_port;
 static ULONG                       ami_tls_hz;
+static ULONG                       ami_tls_last;  /* ami_tls_eclock() */
 
 /*
  * The open is lazy and the request is a file-scope static, so it must be
@@ -106,6 +108,7 @@ BOOL ami_tls_timer_open(VOID)
     {
         ami_tls_hz = 709379UL;         /* PAL, if the device reports zero */
     }
+    ami_tls_last = ev.ev_lo;
 
     ami_tls_timer_ready = TRUE;
 
@@ -158,7 +161,18 @@ ULONG ami_tls_eclock(VOID)
         return 0;
     }
 
+    /* A reading behind the last one (ami_eclock_behind(), compat.h) answers
+       the last one.  Otherwise a caller that subtracts two readings gets ~100
+       minutes, and a TLS wait budget is gone at once. */
+    Forbid();
     ReadEClock(&ev);
+    if (ami_eclock_behind(ami_tls_last, ev.ev_lo, ami_tls_hz))
+    {
+        ev.ev_lo = ami_tls_last;
+    }
+    ami_tls_last = ev.ev_lo;
+    Permit();
+
     return ev.ev_lo;
 }
 

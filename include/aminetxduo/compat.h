@@ -159,6 +159,20 @@ ULONG ami_millis_quick(VOID);
 ULONG _nx_amiga_handshake_millis(VOID);
 ULONG ami_eclock_rate(VOID);
 
+/*
+ * TRUE when the E-Clock low word `now` is BEHIND `last`, and not time that
+ * passed.  ReadEClock() can answer up to one CIA period behind the reading
+ * before it; an A3000 at 100 MHz did.  A caller that subtracts the two gets a
+ * whole 32-bit wrap, ~100 minutes.  Up to one second behind is a step back;
+ * further is forward time across a wrap.  `hz` is the E-Clock rate.
+ */
+static inline BOOL ami_eclock_behind(ULONG last, ULONG now, ULONG hz)
+{
+    ULONG back = last - now;
+
+    return (BOOL)(back != 0UL && back < hz);
+}
+
 /* Hands timer.device back the open ami_millis() took lazily. A library must
    call this before its segment is unloaded; a Shell command need not. */
 VOID ami_timer_close(VOID);

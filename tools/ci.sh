@@ -568,7 +568,9 @@ host_test_targets() { # builddir
 #      616 with updverify_refuses_long_sig, _refuses_long_manifest,
 #      _cmp_newer and _cmp_older (#497): the host check keeps the tool's
 #      limits and its version order (all hosts).
-HOST_TESTS_EXPECTED=616
+#      617 with compat_clock: ami_millis() over an E-Clock reading a CIA
+#      period behind the one before it, and across a real wrap (all hosts).
+HOST_TESTS_EXPECTED=617
 case "$(uname -m)" in
     x86_64|amd64) ;;
     # test_inet, test_route, test_expunge, test_expunge_cork, test_select,

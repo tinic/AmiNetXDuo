@@ -102,9 +102,9 @@ static struct Task      me;
  * right.  Six tasks is a quiet boot.
  */
 static struct Task      others[6];
-static struct Library  *timer_base_value;
+static struct Device   *timer_base_value;
 struct ExecBase        *SysBase   = &exec_base;
-struct Library         *TimerBase;
+struct Device          *TimerBase;
 
 static int   forbid_depth;
 static ULONG clock_ticks;
@@ -321,7 +321,7 @@ static void world_init(void)
         }
     }
 
-    timer_base_value = (struct Library *)(APTR)&exec_base;
+    timer_base_value = (struct Device *)(APTR)&exec_base;
     TimerBase        = timer_base_value;
 
     clock_frozen = 0;

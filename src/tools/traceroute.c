@@ -118,6 +118,7 @@ extern struct Device *TimerBase;        /* compat.c, for ReadEClock()        */
 
 static ULONG            tr_rate;        /* full EClock rate, ticks/second    */
 static struct EClockVal tr_epoch;
+static struct EClockVal tr_last;        /* the latest reading, tr_now()      */
 
 static BOOL tr_clock_open(VOID)
 {
@@ -130,6 +131,7 @@ static BOOL tr_clock_open(VOID)
 
     rate = ReadEClock(&tr_epoch);
     tr_rate = (rate != 0UL) ? rate : 709379UL;  /* PAL fallback, as compat.c */
+    tr_last = tr_epoch;
 
     return TRUE;
 }
@@ -144,6 +146,14 @@ static ULONG tr_now(VOID)
         return 0;
 
     ReadEClock(&ev);
+
+    /* ReadEClock() can answer behind the reading before it (see
+       ami_eclock_behind(), compat.h).  The latest reading stands in, or a
+       reply that straddles the step prints a negative round trip. */
+    if (ev.ev_hi < tr_last.ev_hi ||
+        (ev.ev_hi == tr_last.ev_hi && ev.ev_lo < tr_last.ev_lo))
+        ev = tr_last;
+    tr_last = ev;
 
     /* The full 64-bit EClock delta, not the low word alone: ev_lo wraps every
        ~100 minutes at ~710 kHz, so a subtraction from the epoch captured at

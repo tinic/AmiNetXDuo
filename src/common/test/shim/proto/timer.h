@@ -12,7 +12,7 @@
 #include <exec/types.h>
 #include <devices/timer.h>
 
-extern struct Library *TimerBase;
+extern struct Device *TimerBase;      /* as the NDK declares it */
 
 ULONG ReadEClock(struct EClockVal *dest);
 VOID  GetSysTime(struct timeval *dest);

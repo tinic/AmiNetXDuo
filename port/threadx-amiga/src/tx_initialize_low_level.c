@@ -562,6 +562,12 @@ static VOID _tx_amiga_tick_held(ULONG *held, ULONG *hold, ULONG t0, ULONG t1)
 
 ULONG   section =  (ULONG) (t1 - t0);
 
+    /* A section is milliseconds at most, so a negative one is the E-Clock
+       stepping back (ami_eclock_behind(), compat.h), not a wrap.  */
+    if (((LONG) section) < 0L)
+    {
+        section =  0UL;
+    }
 
     *held +=  section;
     if (section > *hold)
@@ -600,6 +606,14 @@ ULONG                       svc_i;
     }
 
     (VOID) ReadEClock(&svc_now);
+
+    /* A reading behind the last one (ami_eclock_behind(), compat.h) is taken
+       as the last one.  Otherwise the step back is ~100 minutes forward on
+       the uptime and the ThreadX clock, and ~300,000 lost ticks.  */
+    if (ami_eclock_behind(r -> tr_up_lo, svc_now.ev_lo, r -> tr_eclock_hz))
+    {
+        svc_now.ev_lo =  r -> tr_up_lo;
+    }
 
     /* Accumulated, because ev_lo wraps every ~100 minutes; the service runs
        many times a second, so it never misses a wrap.  WHILE, not IF: a
