@@ -8,6 +8,7 @@
  */
 
 #include "netdev_internal.h"
+#include "aminetxduo/pgo.h"
 #include "aminetxduo/anxs2ext.h"
 #include "netdev_watchdog.h"
 #include "netdev_macgen.h"
@@ -2421,6 +2422,7 @@ static BPTR netdev_close(register struct Device     *dev __asm("a6"),
     NetdevUnit   *hw;
     BPTR          seg = (BPTR)0;
     BOOL          delayed;
+    BOOL          last;
 
     /* Pairs with Open's publication.  In particular, no first Open can race
        a last Close between stop/remove/release, and cache lease refcounts are
@@ -2516,7 +2518,13 @@ static BPTR netdev_close(register struct Device     *dev __asm("a6"),
 
     delayed = (BOOL)(dev->dd_Library.lib_OpenCnt == 0 &&
                      (dev->dd_Library.lib_Flags & LIBF_DELEXP) != 0);
+    last    = (BOOL)(dev->dd_Library.lib_OpenCnt == 0);
     ReleaseSemaphore(&d->nd_LifecycleLock);
+
+    /* The last opener has closed.  When it is a process this is where an
+       AMINETXDUO_PGO=GENERATE build writes its profile. */
+    if (last)
+        AMI_PGO_DUMP();
 
     if (delayed)
         seg = netdev_expunge(dev);

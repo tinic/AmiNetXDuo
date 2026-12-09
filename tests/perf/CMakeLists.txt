@@ -538,3 +538,20 @@ if(CMAKE_CROSSCOMPILING)
     target_compile_options(wbjitter PRIVATE -Wall -Wextra)
     set_target_properties(wbjitter PROPERTIES OUTPUT_NAME "WbJitter")
 endif()
+
+# CpuFree: the CPU time a transfer leaves over, counted by a priority -127
+# loop.  The idle run of the same length is its calibration; read the header
+# of cpufree.c.  No NetX Duo in it.
+#
+#   cmake --build build/cm --parallel --target cpufree
+#   RAM:CpuFree SECS 8   (idle)  and again beside an iperf.
+if(CMAKE_CROSSCOMPILING)
+    add_executable(cpufree cpufree.c)
+    target_link_libraries(cpufree PRIVATE aminetxduo_common)
+    target_include_directories(cpufree PRIVATE ${AMINETXDUO_CORE_INCLUDES})
+    if(AMIGA_NDK_INCLUDE)
+        target_include_directories(cpufree PRIVATE "${AMIGA_NDK_INCLUDE}")
+    endif()
+    target_compile_options(cpufree PRIVATE -Wall -Wextra)
+    set_target_properties(cpufree PROPERTIES OUTPUT_NAME "CpuFree")
+endif()

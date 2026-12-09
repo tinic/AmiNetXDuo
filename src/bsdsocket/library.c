@@ -958,9 +958,7 @@ static LONG bsd_netstack_shutdown_owned(struct AmiSocketBase *master)
     if (status == AMI_NET_OK)
     {
         bsd_orphans_reclaim();
-#ifdef AMINETXDUO_PGO_GENERATE
-        bsd_pgo_dump();
-#endif
+        AMI_PGO_DUMP();
     }
     return status;
 }

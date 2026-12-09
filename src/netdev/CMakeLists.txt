@@ -113,6 +113,9 @@ function(anxd_add_netdev target name roster)
         "${CMAKE_SOURCE_DIR}/src/sana2")   # sana2_device.h, the command numbers
     target_link_options(${target} PRIVATE -nostartfiles -Wl,--gc-sections)
     target_compile_options(${target} PRIVATE ${AMINETXDUO_OPT_FLAG})
+    # After the line above, so that its --no-gc-sections wins.
+    string(REGEX REPLACE "\\.device$" "" _pgo_image "${name}")
+    aminetxduo_pgo_image(${target} ${_pgo_image})
     if(CMAKE_STRIP AND NOT AMINETXDUO_KEEP_SYMBOLS)
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND "${CMAKE_STRIP}" "$<TARGET_FILE:${target}>"

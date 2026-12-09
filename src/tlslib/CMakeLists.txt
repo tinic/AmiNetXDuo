@@ -179,6 +179,8 @@ if(AMINETXDUO_TLSLIB_LINK)
     target_link_options(tls_library PRIVATE -nostartfiles -Wl,--gc-sections
                         "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/tls.library.map"
                         ${TLSLIB_WRAP_OPTIONS})
+    # After the line above, so that its --no-gc-sections wins.
+    aminetxduo_pgo_image(tls_library tls)
 
     # Before the size is printed, so the number reported is the number that
     # ships.  Same reasoning as src/tools/: profreport.py reads the linker map

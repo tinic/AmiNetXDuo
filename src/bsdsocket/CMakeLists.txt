@@ -182,19 +182,8 @@ if(AMINETXDUO_BSDSOCKET_LINK)
     target_link_options(bsdsocket_library PRIVATE -nostartfiles
         -Wl,--gc-sections
         "-Wl,-Map=$<TARGET_FILE_DIR:bsdsocket_library>/bsdsocket.library.map")
-    # AMINETXDUO_PGO=GENERATE: the profile writer, libgcov for
-    # __gcov_info_to_gcda(), and the gcov_info section kept: only
-    # __start_gcov_info and __stop_gcov_info refer to it, and this linker's
-    # --gc-sections drops it.  After the line above, so it wins.
-    if(AMINETXDUO_PGO STREQUAL "GENERATE")
-        target_sources(bsdsocket_library PRIVATE pgo_dump.c)
-        # Not LTO: its abort() and __gcov_merge_add() must be plain symbols
-        # when libgcov's _gcov_info_to_gcda.o asks for them, or the link
-        # takes libc's abort(), which needs exit().
-        set_source_files_properties(pgo_dump.c PROPERTIES COMPILE_OPTIONS "-fno-lto")
-        target_link_libraries(bsdsocket_library PRIVATE gcov)
-        target_link_options(bsdsocket_library PRIVATE -Wl,--no-gc-sections)
-    endif()
+    # After the line above, so that its --no-gc-sections wins.
+    aminetxduo_pgo_image(bsdsocket_library bsdsocket)
 
     # 39,948 bytes, 11% of the library, and nothing on the Amiga reads them:
     # profreport.py --lib works from the map above and the objects, not from

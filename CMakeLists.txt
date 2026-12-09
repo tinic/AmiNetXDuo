@@ -190,22 +190,26 @@ endif()
 # ---------------------------------------------------------------------------
 # Profile-guided optimisation (opt-in).
 #
-# GENERATE builds an instrumented image: every object counts its arcs
-# (-fprofile-arcs) and lists its gcov_info in the gcov_info section.
-# bsdsocket.library writes the counts as .gcda files when the stack shuts
-# down (src/bsdsocket/pgo_dump.c), into AMINETXDUO_PGO_OUT.  USE builds with
-# the .gcda files in AMINETXDUO_PGO_DIR.  The object paths below the build
-# directory name the files, so GENERATE and USE need the same build layout,
-# not the same build directory.  Arc counters only: -fprofile-generate's value
-# profilers call calloc(), which the library cannot.
+# GENERATE builds instrumented images: every object counts its arcs
+# (-fprofile-arcs) and lists its gcov_info in the gcov_info section.  The
+# images that aminetxduo_pgo_image() names -- bsdsocket.library, tls.library
+# and the SANA-II devices -- each write their counts to
+# AMINETXDUO_PGO_OUT/<image>.pgo (src/common/ami_pgo_dump.c): the stack
+# when it shuts down, tls.library and a device when their last opener closes.
+# tools/pgo-summary.py turns those files into a directory of .gcda files, and
+# USE builds with that directory as AMINETXDUO_PGO_DIR.  The object paths
+# below the build directory name the files, so GENERATE and USE need the same
+# build layout, not the same build directory.  Arc counters only:
+# -fprofile-generate's value profilers call calloc(), which the images cannot.
+# OFF, the default, compiles none of it.
 # ---------------------------------------------------------------------------
 set(AMINETXDUO_PGO "OFF" CACHE STRING
     "Profile-guided optimisation: OFF, GENERATE or USE")
 set_property(CACHE AMINETXDUO_PGO PROPERTY STRINGS OFF GENERATE USE)
-set(AMINETXDUO_PGO_DIR "${CMAKE_SOURCE_DIR}/pgo/bsdsocket" CACHE PATH
+set(AMINETXDUO_PGO_DIR "${CMAKE_SOURCE_DIR}/pgo/profile" CACHE PATH
     "The .gcda files an AMINETXDUO_PGO=USE build reads")
 set(AMINETXDUO_PGO_OUT "RAM:anxpgo" CACHE STRING
-    "The AmigaOS directory an AMINETXDUO_PGO=GENERATE build writes to")
+    "The AmigaOS directory the images of an AMINETXDUO_PGO=GENERATE build write to")
 if(NOT AMINETXDUO_PGO MATCHES "^(OFF|GENERATE|USE)$")
     message(FATAL_ERROR "AMINETXDUO_PGO=${AMINETXDUO_PGO} is not OFF, GENERATE or USE.")
 endif()
@@ -233,7 +237,40 @@ elseif(AMINETXDUO_PGO STREQUAL "USE")
                  -Wno-error=coverage-mismatch)
     add_compile_options(${_pgo_use})
     add_link_options(${_pgo_use})
+    add_compile_definitions(AMINETXDUO_PGO_USE)
 endif()
+
+# aminetxduo_pgo_image(<target> <image>): make <target> a profiled image.
+# Call it after the target's own link options, so that --no-gc-sections wins.
+#
+# GENERATE: the profile writer, libgcov for __gcov_info_to_gcda(), and the
+# gcov_info section kept: only __start_gcov_info and __stop_gcov_info refer
+# to it, and this linker's --gc-sections drops it.  The writer is not LTO:
+# its abort() and __gcov_read_counter() must be plain symbols when libgcov's
+# objects ask for them, or the link takes libc's abort(), which needs exit().
+# It is not instrumented either: it differs between GENERATE and USE, so its
+# own counts could never be applied.
+#
+# USE: the same function, empty (see include/aminetxduo/pgo.h).
+function(aminetxduo_pgo_image target image)
+    if(AMINETXDUO_PGO STREQUAL "OFF")
+        return()
+    endif()
+    set(_pgo_src "${CMAKE_SOURCE_DIR}/src/common/ami_pgo_dump.c")
+    target_sources(${target} PRIVATE "${_pgo_src}")
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    target_compile_definitions(${target} PRIVATE
+        "AMINETXDUO_PGO_IMAGE=\"${image}\"")
+    if(AMINETXDUO_PGO STREQUAL "GENERATE")
+        set_source_files_properties("${_pgo_src}" TARGET_DIRECTORY ${target}
+            PROPERTIES COMPILE_OPTIONS "-fno-lto;-fno-profile-arcs")
+        target_link_libraries(${target} PRIVATE gcov)
+        target_link_options(${target} PRIVATE -Wl,--no-gc-sections)
+    else()
+        set_source_files_properties("${_pgo_src}" TARGET_DIRECTORY ${target}
+            PROPERTIES COMPILE_OPTIONS "-fno-profile-use")
+    endif()
+endfunction()
 
 # No CMAKE_BUILD_TYPE means no -O at all, and that is a 45% throughput cliff.
 #

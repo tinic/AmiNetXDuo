@@ -27,6 +27,12 @@
 #
 #   transmit  iperf -n KBYTES to a peer on the host (iperfpeer.py)
 #   receive   fetch of a KBYTES file from an HTTP server on the host
+#   TLS       fetch of a KBYTES/8 file from an HTTPS server on the host, when
+#             the build has a tls.library
+#
+# The images that are profiled are the ones the build has: bsdsocket.library
+# always, tls.library, and anxnet.device, which then drives the A2065 in
+# place of Commodore's driver.  Each writes SYS:anxpgo/<image>.pgo.
 #
 # Staging, the A2065 lookup and the peers are run-iperf.sh's, unchanged.
 #
@@ -79,6 +85,7 @@ PORT_BASE=$((20000 + ($(printf '%s' "$AMINETXDUO_RUN_TAG" | cksum |
                         cut -d' ' -f1) % 900) * 10))
 PORT_SIZE=$((PORT_BASE + 3))
 PORT_HTTP=$((PORT_BASE + 6))
+PORT_HTTPS=$((PORT_BASE + 7))
 HD="$ROOT/build/amiberry-testhd-$AMINETXDUO_RUN_TAG"
 PEERLOG="$ROOT/build/iperf-peers-$AMINETXDUO_RUN_TAG"
 PEERADDR=10.0.2.2
@@ -91,7 +98,18 @@ for f in "$TOOLS/ToolsSmoke" "$TOOLS/AddNetInterface" "$TOOLS/iperf" \
     [ -f "$f" ] || { echo "missing $f, build the tree first" >&2; exit 2; }
 done
 
-A2065="${AMINETXDUO_A2065:-}"
+# The driver: the build's own anxnet.device when it has one, so that the
+# device's profile is written too (it is a profiled image).  That comes
+# before AMINETXDUO_A2065, which the lab's environment always sets.
+# Commodore's a2065.device otherwise.
+A2065=""
+DEVNAME=a2065.device
+if [ -f "$BUILDDIR/src/netdev/anxnet.device" ]; then
+    A2065="$BUILDDIR/src/netdev/anxnet.device"
+    DEVNAME=anxnet.device
+else
+    A2065="${AMINETXDUO_A2065:-}"
+fi
 if [ -z "$A2065" ]; then
     for candidate in \
         "$ROOT/build/a2065.device" \
@@ -113,9 +131,9 @@ mkdir -p "$STAGE/libs"
 . "$ROOT/tools/serial-log.sh"
 serial_log_stage_env "$STAGE" 2
 cp -R "$ROOT/tests/netstack/devs" "$STAGE/devs"
-cp "$A2065" "$STAGE/devs/a2065.device"
+cp "$A2065" "$STAGE/devs/$DEVNAME"
 cat > "$STAGE/devs/NetInterfaces/eth0" <<IFEOF
-DEVICE=a2065.device
+DEVICE=$DEVNAME
 UNIT=0
 CONFIGURE=STATIC
 ADDRESS=$ADDRESS
@@ -123,6 +141,12 @@ NETMASK=$NETMASK
 GATEWAY=$GATEWAY
 IFEOF
 cp "$BSD" "$STAGE/libs/bsdsocket.library"
+# tls.library when the build has one: its profile comes from an https fetch.
+TLSLIB=""
+if [ -f "$BUILDDIR/src/tlslib/tls.library" ]; then
+    TLSLIB="$BUILDDIR/src/tlslib/tls.library"
+    cp "$TLSLIB" "$STAGE/libs/tls.library"
+fi
 for t in AddNetInterface iperf fetch NetShutdown netstat; do
     cp "$TOOLS/$t" "$STAGE/$t"
 done
@@ -133,6 +157,8 @@ done
     while [ "$r" -le "$ROUNDS" ]; do
         echo "SYS:iperf $PEERADDR -p $PORT_SIZE -n $KB"
         echo "SYS:fetch http://$PEERADDR:$PORT_HTTP/blob TO NIL: QUIET"
+        [ -z "$TLSLIB" ] ||
+            echo "SYS:fetch https://$PEERADDR:$PORT_HTTPS/blobtls TO NIL: NOVERIFY QUIET"
         r=$((r + 1))
     done
     echo "SYS:netstat -s"
@@ -145,6 +171,9 @@ done
 rm -rf "$PEERLOG"
 mkdir -p "$PEERLOG/www"
 head -c "$((KB * 1024))" /dev/urandom > "$PEERLOG/www/blob"
+# An eighth of it for https: the instrumented AES-GCM of an emulated 68020
+# moves 8 KB a second, and 2 MB of that is most of the run's time limit.
+head -c "$((KB * 128))" /dev/urandom > "$PEERLOG/www/blobtls"
 PEER_PY="$ROOT/tests/tools/iperfpeer.py"
 PEER_LIFE=$((TIMEOUT + 120))
 PEER_PIDS=()
@@ -161,6 +190,13 @@ PEER_PIDS+=("$!")
 python3 -m http.server "$PORT_HTTP" --bind 0.0.0.0 --directory "$PEERLOG/www" \
     > "$PEERLOG/http.out" 2> "$PEERLOG/http.err" &
 PEER_PIDS+=("$!")
+if [ -n "$TLSLIB" ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$PEERADDR" \
+        -keyout "$PEERLOG/key.pem" -out "$PEERLOG/cert.pem" >/dev/null 2>&1
+    python3 "$ROOT/tests/tools/pgo-https-peer.py" "$PORT_HTTPS" "$PEERLOG" \
+        > "$PEERLOG/https.out" 2> "$PEERLOG/https.err" &
+    PEER_PIDS+=("$!")
+fi
 sleep 1
 for p in "${PEER_PIDS[@]}"; do
     kill -0 "$p" 2>/dev/null || {
@@ -185,12 +221,11 @@ stop_peers
 # ----------------------------------------------------------------- collect ---
 
 http_gets=$(grep -c '"GET /blob' "$PEERLOG/http.err" 2>/dev/null || true)
-# The files as the library wrote them have no object summary, and gcc reads
-# such a file without a word and uses none of its counts; tools/pgo-summary.py
-# adds it.  OUT gets the files gcc can use.
+# One <image>.pgo per profiled image; tools/pgo-summary.py makes the .gcda
+# files of them, with the object summary gcc will not read a profile without.
 rm -rf "$OUT"
 n=0
-if [ -d "$HD/anxpgo" ] && ls "$HD"/anxpgo/*.gcda >/dev/null 2>&1; then
+if ls "$HD"/anxpgo/*.pgo >/dev/null 2>&1; then
     python3 "$ROOT/tools/pgo-summary.py" "$HD/anxpgo" "$OUT"
     n=$(find "$OUT" -name '*.gcda' | wc -l | tr -d ' ')
 fi
