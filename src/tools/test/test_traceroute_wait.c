@@ -243,14 +243,26 @@ int main(void)
         const uint32_t deadline = (uint32_t)(t0 + 5UL * 10000UL);
         CHECK(deadline == 49984u, "the 5 s deadline wraps to 49984");
 
-        const uint32_t before = now_after_ticks(70ULL * 49983ULL);
-        const uint32_t at     = now_after_ticks(70ULL * 49984ULL);
+        /* The E-Clock goes on counting past the epoch; only the 32-bit
+           output wraps. */
+        const uint32_t before = now_after_ticks(70ULL * (0x100000000ULL + 49983ULL));
+        const uint32_t at     = now_after_ticks(70ULL * (0x100000000ULL + 49984ULL));
 
         CHECK(before == 49983u, "now just before expiry == 49983");
         CHECK(!((LONG)(before - deadline) >= 0), "just before: not yet expired");
         CHECK(at == 49984u, "now at expiry == 49984");
         CHECK(((LONG)(at - deadline) >= 0), "at expiry: expired");
     }
+
+    /* An E-Clock reading behind the one before it (ami_eclock_behind() in
+       compat.h): tr_now() answers the latest reading, so a round trip across
+       the step is never negative, and the next forward reading counts. */
+    open_clock(0, 0, 700000);
+    CHECK(now_after_ticks(70ULL * 1000ULL) == 1000u, "1000 tenths-ms in");
+    CHECK(now_after_ticks(70ULL * 1000ULL - 65536ULL) == 1000u,
+          "a reading a CIA period behind answers the latest one, 1000");
+    CHECK(now_after_ticks(70ULL * 1010ULL) == 1010u,
+          "the next forward reading counts, 1010");
 
     /* ---- the WAIT cap (part 1 of the fix) ---- */
 
