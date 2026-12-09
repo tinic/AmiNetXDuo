@@ -161,8 +161,8 @@ ULONG ami_eclock_rate(VOID);
 
 /*
  * TRUE when the E-Clock low word `now` is BEHIND `last`, and not time that
- * passed.  ReadEClock() can answer up to one CIA period behind the reading
- * before it; an A3000 at 100 MHz did.  A caller that subtracts the two gets a
+ * passed.  ReadEClock() can answer a value behind the reading before it; it
+ * did once on an A3000 at 100 MHz.  A caller that subtracts the two gets a
  * whole 32-bit wrap, ~100 minutes.  Up to one second behind is a step back;
  * further is forward time across a wrap.  `hz` is the E-Clock rate.
  */

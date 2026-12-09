@@ -5,9 +5,9 @@
  * in exactly and the milliseconds that come out are checked against the time
  * that passed.  The rate is NTSC's 715,909 Hz, the rate the A3000 reports.
  *
- * The step back: on an A3000 at 100 MHz ReadEClock() answered one reading a
- * CIA period BEHIND the one before it.  The unsigned difference made that a
- * whole 32-bit wrap, and iperf printed 6,007,403 ms for an 8-second transfer
+ * The step back: on an A3000 at 100 MHz ReadEClock() answered one reading
+ * BEHIND the one before it, by an amount nobody measured; the test uses one
+ * CIA timer period.  The unsigned difference made that a whole 32-bit wrap, and iperf printed 6,007,403 ms for an 8-second transfer
  * (5,999,320 ms of wrap plus 8,083 ms).  The clock must stay monotonic and
  * count only the forward time.
  *
