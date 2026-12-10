@@ -21,7 +21,7 @@ the same profile.  The mix is roughly the one agents use, in this order:
   console      a scrolling Shell and full-screen changes (SYS:fbchurn), on
                a chipset screen and on a 32-bit graphics card screen, each
                a fixed number of /console messages with keystrokes into it;
-               /screen.png and /input on each screen
+               /input on each screen, /screen.png on the chipset one
   /shell       one session: commands typed, output read
   stop         POST /signal to httpd (Ctrl-C)
 
@@ -272,7 +272,8 @@ def console_arm(name, churn, messages, keys):
         wire.close()
     except (OSError, probe.Fault) as e:
         fail("console_" + name, "wire_%s" % type(e).__name__)
-    for _ in range(2):
+    # /screen.png refuses a private card screen, which fbchurn's is.
+    for _ in range(2 if name.startswith("chip") else 0):
         g = request("GET", "/screen.png")
         if want("screen_png_" + name, g, (200,)) and g[2][:8] != b"\x89PNG\r\n\x1a\n":
             fail("screen_png_" + name, "not_png")
@@ -359,7 +360,16 @@ def stop_httpd():
             fail("stop", "matches_%d" % len(cli))
             return
         got = request("POST", "/signal?task=%s&sig=c" % cli[0])
-    want("stop", got, (200,))
+    # httpd can close before its answer is out, so the proof is that it
+    # stops answering.
+    if got[0] not in (0, 200):
+        fail("stop", "status_%s" % got[0])
+        return
+    for _ in range(60):
+        if request("GET", "/api", timeout=3)[0] == 0:
+            return
+        time.sleep(1)
+    fail("stop", "still_answering")
 
 
 def main(argv):
