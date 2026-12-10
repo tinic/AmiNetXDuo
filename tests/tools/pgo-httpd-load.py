@@ -23,7 +23,7 @@ the same profile.  The mix is roughly the one agents use, in this order:
                a fixed number of /console messages with keystrokes into it;
                /screen.png and /input on each screen
   /shell       one session: commands typed, output read
-  stop         POST /signal?task=httpd&sig=c
+  stop         POST /signal to httpd (Ctrl-C)
 
 The card screen needs an RTG board in the guest with a mode of depth 24 or
 32 (SYS:rtgmodes lists them).  Without one this exits 1: a profile without
@@ -346,6 +346,22 @@ def shell(scale):
     say("shell_commands", lines)
 
 
+def stop_httpd():
+    """Ctrl-C to httpd.  A /shell session leaves a terminal Shell whose
+    command is httpd as well, so a 409 names two; the server is the match
+    that is not the terminal."""
+    got = request("POST", "/signal?task=httpd&sig=c")
+    if got[0] == 409:
+        cli = [m.group(1) for m in
+               re.finditer(r"^match=(\d+) (.*)$", got[2].decode("utf-8", "replace"), re.M)
+               if "terminal" not in m.group(2)]
+        if len(cli) != 1:
+            fail("stop", "matches_%d" % len(cli))
+            return
+        got = request("POST", "/signal?task=%s&sig=c" % cli[0])
+    want("stop", got, (200,))
+
+
 def main(argv):
     global HOST, PORT
     if len(argv) < 3:
@@ -374,8 +390,7 @@ def main(argv):
     shell(scale)
     run_endpoint(scale)
     want("tasks", request("GET", "/tasks"), (200,))
-    stop = request("POST", "/signal?task=httpd&sig=c")
-    want("stop", stop, (200,))
+    stop_httpd()
     say("load_s", "%.0f" % (time.time() - t0))
     say("failures", len(FAILS))
     say("result", "PASS" if not FAILS else "FAIL")

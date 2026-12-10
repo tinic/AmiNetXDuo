@@ -50,8 +50,9 @@
 # /shell; read its header), then stops it with POST /signal.  httpd writes
 # SYS:anxpgo/httpd.pgo as it exits.  The console runs on a chipset screen and
 # on a 32-bit screen of Amiberry's uaegfx board, so -H needs the Picasso96
-# files (AMINETXDUO_P96_DIR, default ~/amiga-assets/p96) and Xvfb: the board
-# has no modes without a display.  SYS:fbchurn and SYS:rtgmodes come from
+# files (AMINETXDUO_P96_DIR, default ~/amiga-assets/p96), Xvfb (the board has
+# no modes without a display) and the Workbench 3.1 libraries
+# (tests/tools/wb31-sys.sh): rtg.library does not open without them.  SYS:fbchurn and SYS:rtgmodes come from
 # TOOLSBUILD (configured with -DAMINETXDUO_TESTS=ON).  The rounds then count
 # httpd's traffic in bsdsocket.library as well.
 #
@@ -151,6 +152,10 @@ if [ "$HTTPD" = 1 ]; then
     command -v Xvfb >/dev/null 2>&1 || {
         echo "-H: no Xvfb, and the uaegfx board has no modes without a display" >&2
         exit 2; }
+    # shellcheck source=tests/tools/wb31-sys.sh
+    . "$ROOT/tests/tools/wb31-sys.sh"
+    wb31_assemble "$ROOT/build/wb31-sys" || {
+        echo "-H: no Workbench 3.1 drive for its libraries" >&2; exit 2; }
 fi
 
 # ----------------------------------------------------------------- staging ---
@@ -206,6 +211,7 @@ if [ "$HTTPD" = 1 ]; then
         cp "$ROOT/src/tools/web/$p.html" "$ROOT/src/tools/web/$p.html.gz" "$STAGE/"
         WEBFILES+=("$STAGE/$p.html" "$STAGE/$p.html.gz")
     done
+    cp -R "$WB31_SYS/Libs/." "$STAGE/libs/"
     cp -R "$P96DIR/Libs/." "$STAGE/libs/"
     mkdir -p "$STAGE/devs/Monitors"
     cp "$P96DIR/Devs/Monitors/Picasso96" "$STAGE/devs/Monitors/uaegfx"
