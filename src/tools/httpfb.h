@@ -58,6 +58,10 @@ BOOL http_fb_wants_write(VOID);
 /* Microseconds the server may sleep before the console has work of its own;
    0 = now.  The socket wakes it earlier. */
 ULONG http_fb_wait_micros(VOID);
+/* The next http_fb_slice() has something to produce right away: a word, a
+   band of a pass in flight or a pass that is due, with nothing waiting for
+   the socket.  The server polls rather than sleeps while this holds. */
+BOOL http_fb_ready(VOID);
 /* The signal a clipboard change wakes the server with; 0 when none. */
 ULONG http_fb_sigmask(VOID);
 

@@ -7185,6 +7185,7 @@ static VOID httpd_serve(LONG lsock)
         ULONG       i;
         ULONG       live = 0;
         ULONG       walking = 0;
+        ULONG       fb_now = 0;     /* the console can produce right away */
         ULONG       fb_micros = (ULONG)HTTPD_TICK_MICROS;   /* the console's ask */
         ULONG       now;
         ULONG       sigs;
@@ -7237,7 +7238,16 @@ static VOID httpd_serve(LONG lsock)
                    was 8.6% of an A1200 + PiStorm32 (Emu68) for nothing. */
                 ULONG fbwait = http_fb_wait_micros();
 
-                if (fbwait == 0UL)
+                /* A band or a word it can produce now is polled for, not
+                   slept for.  The 2 ms of a walk is a whole 20 ms tick by the
+                   time WaitSelect() has rounded it, and a screen pass is up
+                   to ten bands: measured on an A1200 + PiStorm32 (Emu68), 86%
+                   of a full-screen change's wall time was those waits.  The
+                   share of the machine is still the console's to keep, and it
+                   does, by the idle it owes after every pass. */
+                if (fbwait == 0UL && http_fb_ready())
+                    fb_now++;
+                else if (fbwait == 0UL)
                     walking++;
                 else if (fbwait < fb_micros)
                     fb_micros = fbwait;
@@ -7283,6 +7293,7 @@ static VOID httpd_serve(LONG lsock)
            zero timeout is a poll, which WaitSelect() answers without ever
            reaching Wait(), so the loop would never yield. */
         tv.tv_micro = (walking > 0UL) ? HTTPD_WALK_MICROS
+                    : (fb_now > 0UL) ? 0UL
                     : (fb_micros < (ULONG)HTTPD_TICK_MICROS) ? fb_micros
                     : HTTPD_TICK_MICROS;
 

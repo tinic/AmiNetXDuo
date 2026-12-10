@@ -544,7 +544,7 @@ aminetxduo_add_tool(tool_httpd   httpd    SOURCES httpd.c httpdate.c tooltz.c ht
                                           httpiperf.c httpagent.c httpjob.c httppng.c
                                           httpxml.c httpws.c
                                           httpsha1.c httpterm.c httpfb.c clipftxt.c tool_reboot.c
-                                          httprtg.c httpzz.c
+                                          httprtg.c httprtgcvt.c httpzz.c
                                           "${CMAKE_SOURCE_DIR}/src/common/textconv.c"
                                           "${CMAKE_SOURCE_DIR}/src/common/textconv_cs.c"
                                           toolsock.c toolbudget.c
@@ -996,6 +996,18 @@ if(NOT CMAKE_CROSSCOMPILING)
 
     target_compile_options(test_httppng PRIVATE -Wall -Wextra)
     set_target_properties(test_httppng PROPERTIES C_STANDARD 11)
+
+    # The console's card-to-wire pixel conversion against a per-pixel
+    # reference: every format, alignment and row length, byte for byte.
+    add_executable(test_httprtgcvt
+        test/test_httprtgcvt.c
+        httprtgcvt.c)
+
+    target_include_directories(test_httprtgcvt PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+
+    target_compile_options(test_httprtgcvt PRIVATE -Wall -Wextra)
+    set_target_properties(test_httprtgcvt PROPERTIES C_STANDARD 11)
 
     add_executable(test_httpagent
         test/test_httpagent.c
@@ -1558,6 +1570,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_test(NAME netwireless_font_layout COMMAND test_netwireless_layout)
     add_test(NAME console_clipboard_text COMMAND test_clipftxt)
     add_test(NAME httpframe_bodies COMMAND test_httpframe)
+    add_test(NAME httprtgcvt_rows COMMAND test_httprtgcvt)
     add_test(NAME httplock_rfc4918 COMMAND test_httplock)
     add_test(NAME httphead_request_heads COMMAND test_httphead)
     add_test(NAME httpstatus_reasons COMMAND test_httpstatus)
