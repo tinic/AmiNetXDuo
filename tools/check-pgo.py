@@ -29,7 +29,8 @@ THREE GATES, each one key=value line, exit 1 when any fails:
   pgo_applied    every C object linked into a trained image was compiled with
                  the profile and has profile data, and at least half the
                  functions the training ran were built with their counts.
-                 A new source file in bsdsocket.library fails here.
+                 A new source file in bsdsocket.library or httpd fails
+                 here.
   pgo_stale      at most STALE_MAX functions the training ran were built
                  without their counts: changed since the training (gcc
                  -Wcoverage-mismatch, "out of date") or gone.  Two weeks of
@@ -97,7 +98,9 @@ def compiler_line(cc):
 
 
 def find_map(build, image):
-    for suffix in (".library.map", ".device.map"):
+    """The link map of a trained image: a library, a device, or a command
+    such as httpd, whose map is <command>.map."""
+    for suffix in (".library.map", ".device.map", ".map"):
         hits = sorted(glob.glob(os.path.join(build, "**", image + suffix),
                                 recursive=True))
         if hits:

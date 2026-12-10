@@ -30,7 +30,8 @@
 # The legs, unless -l names them: the A2065, the X-Surf-100 and the PCMCIA
 # NE2000 on an A1200, and for a build that a 68000 can run (AMINETXDUO_CPU
 # any or 68000) the A2065 on an A600 as well.  anxnet.device drives all of
-# them.  anxgenet.device, anxzz9000.device and anxwifipi.device have no
+# them.  The first leg also trains httpd (run-pgo-train.sh -H), which needs
+# Xvfb and the Picasso96 files of AMINETXDUO_P96_DIR.  anxgenet.device, anxzz9000.device and anxwifipi.device have no
 # emulated card: they get no profile, and a USE build compiles them as a build
 # without PGO does.
 #
@@ -82,13 +83,15 @@ if [ -z "$BUILD" ]; then
         rm -rf "${BUILD:?}" "${TBUILD:?}"
         cmake --preset "$PRESET" -B "$BUILD" \
             -DAMINETXDUO_PGO=GENERATE -DAMINETXDUO_PGO_OUT=SYS:anxpgo
-        targets="bsdsocket_library anxnet_device"
+        targets="bsdsocket_library anxnet_device tool_httpd"
         grep -q '^AMINETXDUO_TLS:BOOL=ON$' "$BUILD/CMakeCache.txt" &&
             targets="$targets tls_library"
         # shellcheck disable=SC2086
         cmake --build "$BUILD" --parallel "$jobs" --target $targets
-        cmake --preset "$PRESET" -B "$TBUILD" -DAMINETXDUO_PGO=OFF
-        cmake --build "$TBUILD" --parallel "$jobs" --target tools tool_smoke
+        cmake --preset "$PRESET" -B "$TBUILD" -DAMINETXDUO_PGO=OFF \
+            -DAMINETXDUO_TESTS=ON
+        cmake --build "$TBUILD" --parallel "$jobs" --target tools tool_smoke \
+            fbchurn rtgmodes
     } > "$log" 2>&1 || {
         tail -30 "$log"
         echo "pgo_train preset=$PRESET result=FAIL reason=build log=$log"
@@ -110,6 +113,9 @@ failed=0; ran=0; raws=""
 for leg in $LEGS; do
     model=${leg%%:*}; board=${leg##*:}
     ran=$((ran + 1))
+    # httpd once, on the first leg: its code does not depend on the card.
+    web=()
+    [ "$ran" -gt 1 ] || web=(-H)
     # A 68000 at 7 MHz moves a few hundred bytes of instrumented AES-GCM a
     # second and takes a minute over the handshake: a sixteenth of the other
     # legs' TLS volume there, which is still hundreds of GHASH blocks.
@@ -117,7 +123,7 @@ for leg in $LEGS; do
     case "$model" in A600|A500|A500_|A1000|A2000|CDTV) tls=$((tls / 16)); [ "$tls" -ge 1 ] || tls=1 ;; esac
     AMINETXDUO_RUN_TAG="$TAG-$model-$board" "$ROOT/tests/tools/run-pgo-train.sh" \
         -m "$model" -N "$board" -b "$BUILD" -T "$TBUILD" -k "$KB" -s "$tls" \
-        -t "$TIMEOUT" -r "$RAWDIR/$model-$board" \
+        -t "$TIMEOUT" -r "$RAWDIR/$model-$board" ${web[@]+"${web[@]}"} \
         > "$RAWDIR/$model-$board.log" 2>&1 || failed=$((failed + 1))
     grep '^leg=' "$RAWDIR/$model-$board.log" ||
         echo "leg=$leg result=FAIL reason=no_result_line log=$RAWDIR/$model-$board.log"
