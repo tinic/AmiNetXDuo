@@ -160,7 +160,7 @@ if(AMINETXDUO_TLS_TEST_LOCAL_ROOT)
     target_compile_definitions(tls_https PRIVATE W_ROOT_LOCAL)
 endif()
 
-# A link map so tools/profiler/profreport.py can recover file-static symbols;
+# A link map so third_party/geiger/host/geiger-report can recover file-static symbols;
 # without it every sample in a static lands on the preceding global.
 target_link_options(tls_https PRIVATE -Wl,--gc-sections
     "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/tls_https.map")

@@ -167,7 +167,7 @@ if(AMINETXDUO_BSDSOCKET_LINK)
     # integer-divide helpers, and the linker only pulls the archive members that
     # are actually referenced, no stdio comes along for the ride.
     #
-    # The map is for tools/profiler/profreport.py --lib.  A profile of a real
+    # The map is for third_party/geiger/host/geiger-report --lib.  A profile of a real
     # application samples this library as a shared library, and the linker
     # leaves file statics out of HUNK_SYMBOL entirely, their samples land
     # silently on the preceding global.  The map's placement of each object,
@@ -186,7 +186,7 @@ if(AMINETXDUO_BSDSOCKET_LINK)
     aminetxduo_pgo_image(bsdsocket_library bsdsocket)
 
     # 39,948 bytes, 11% of the library, and nothing on the Amiga reads them:
-    # profreport.py --lib works from the map above and the objects, not from
+    # geiger-report --lib works from the map above and the objects, not from
     # HUNK_SYMBOL, which is why the map is written before the strip runs.
     if(CMAKE_STRIP AND NOT AMINETXDUO_KEEP_SYMBOLS)
         add_custom_command(TARGET bsdsocket_library POST_BUILD

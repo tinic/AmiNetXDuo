@@ -178,7 +178,8 @@ earlier needs that one line added.
 
 The archive also holds `Docs/AmiNetXDuo.guide`, the manual; `Examples/`, a
 commented copy of every configuration file; and `Developer/`, the headers that
-the NDK does not declare and the CPU profiler.
+the NDK does not declare and the CPU profiler,
+[Geiger](https://github.com/tinic/geiger).
 
 ## Commands
 

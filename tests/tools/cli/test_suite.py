@@ -21,8 +21,9 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(set(self.policy), matrix.inventory())
         self.assertEqual(set(self.policy), {r['tool'] for r in self.rows})
         self.assertIn('WirelessManager', self.policy)
-        self.assertIn('Profile', self.policy)
-        self.assertIn('profspin', self.policy)
+        self.assertIn('Geiger', self.policy)
+        self.assertIn('geigerspin', self.policy)
+        self.assertIn('geigerchain', self.policy)
         self.assertEqual(len(self.rows), len({r['id'] for r in self.rows}))
 
     def test_each_option_alias_and_stack(self):

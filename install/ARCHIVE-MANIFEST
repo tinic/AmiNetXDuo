@@ -155,9 +155,9 @@ AmiNetXDuo/PCMCIA/SHA256.json      | not-installed | always    | Release integri
 AmiNetXDuo/PCMCIA/Sources/*        | not-installed | always    | Complete original corresponding-source archives and build scripts supplied with every binary release to satisfy the GPL without a separate download; keep with the unpacked distribution.
 #
 # One decision for the drawer and a second for the profiler under it, and both
-# are real choices rather than oversights.  Profile first: it sits inside
+# are real choices rather than oversights.  Geiger first: it sits inside
 # Developer/ and the narrower row has to win.
 
-AmiNetXDuo/Developer/Profile/**     | not-installed | sometimes | The sampling profiler and its self-test.  It profiles ANY AmigaOS program, depends on nothing else in this archive, and a network stack has no business putting a developer tool in somebody's C:.  It ships here because a real machine is the only place its answer can come from -- no emulator above a 68020 has a usable cycle model.
+AmiNetXDuo/Developer/Geiger/**      | not-installed | sometimes | Geiger, the sampling profiler, with its two self-tests and its manual.  It profiles ANY AmigaOS program, depends on nothing else in this archive, and a network stack has no business putting a developer tool in somebody's C:.  It ships here because a real machine is the only place its answer can come from -- no emulator above a 68020 has a usable cycle model.
 AmiNetXDuo/Developer.info           | not-installed | always    | Its drawer is not installed, so neither is its icon.
 AmiNetXDuo/Developer/**             | not-installed | always    | Headers and compiler glue for the vectors past the end of the NDK's SFD.  Where an NDK lives is a property of the compiler somebody has, not of this machine, so a fixed destination would be a guess.  They are in the archive to be copied wherever that NDK is.

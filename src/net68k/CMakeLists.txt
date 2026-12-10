@@ -104,7 +104,7 @@ if(NET68K_MV)
     #   * a translation unit of its own, because the variants share local label
     #     names and two in one unit is a duplicate-symbol error.
     #   * a file name of its own, because the object file name is how
-    #     tools/profiler/profreport.py gets from a sample address to a symbol,
+    #     Geiger's geiger-report gets from a sample address to a symbol,
     #     through the linker map.  Four archive members called
     #     n68k_checksum.S.obj is legal and builds and links, and it makes a
     #     profile name the wrong variant: the first arm read as

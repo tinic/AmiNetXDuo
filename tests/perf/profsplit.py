@@ -5,7 +5,7 @@
 
 WHY THIS IS NOT --phase
 --------------------------------------------------------------------------
-tools/profiler/Profile can mark phases, but only a program that calls the
+Geiger can mark phases, but only a program that calls the sampler's
 marking API produces them, and FitzBench is an ordinary benchmark that does
 not.  What it DOES produce is its own per-pass timings, in EClock ticks, on
 stdout, which is a better clock than the sampler's anyway.
@@ -29,14 +29,22 @@ SPDX-License-Identifier: MIT
 """
 
 import argparse
+import importlib.machinery
+import importlib.util
 import os
 import re
 import sys
 from collections import defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "tools", "profiler"))
-import profreport as pr                                    # noqa: E402
+# geiger-report, the reader for the profile Geiger wrote.  It has no .py
+# suffix, so the loader has to be named.
+_REPORT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "..", "..", "third_party", "geiger", "host",
+                       "geiger-report")
+_loader = importlib.machinery.SourceFileLoader("geiger_report", _REPORT)
+pr = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("geiger_report", _loader))
+_loader.exec_module(pr)
 
 
 def fitz_timings(path, which="FITZ:"):
@@ -83,7 +91,7 @@ def main():
     args = ap.parse_args()
 
     pr._NDK[0] = args.ndk
-    prof = pr.Profile(args.profile)
+    prof = pr.Geiger(args.profile)
     symtab = (pr.build_symbol_table(args.nm, args.mapfile, args.objdir)
               if args.mapfile else {})
     libspecs = [pr.parse_lib_spec(s) for s in args.lib]

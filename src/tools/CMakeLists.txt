@@ -136,7 +136,7 @@ function(aminetxduo_add_tool target output)
     # A map per tool, as the profiler targets already get.  Without one a
     # profile of a tool resolves no symbols and ranks the tool by module, and
     # a module that is one small library object then reads as a hot function.
-    # profreport refuses that case outright, so the map is what makes a tool
+    # geiger-report refuses that case outright, so the map is what makes a tool
     # profilable at all.
     target_link_options(${target} PRIVATE
         "-Wl,-Map=$<TARGET_FILE_DIR:${target}>/${output}.map")
@@ -195,7 +195,7 @@ function(aminetxduo_add_tool target output)
     # Symbols, after the version tag is checked and before the size is printed,
     # so the number reported is the number that ships.  A command carries its
     # symbol table for nobody: the profiler reads the linker map and the object
-    # files rather than HUNK_SYMBOL (tools/profiler/profreport.py), and a
+    # files rather than HUNK_SYMBOL (third_party/geiger/host/geiger-report), and a
     # crash on this machine is diagnosed from an address and the map, not from
     # the binary.  Worth about 4 KB on ping, which is 15% of it.
     if(CMAKE_STRIP AND NOT AMINETXDUO_KEEP_SYMBOLS)

@@ -113,7 +113,7 @@ def binaries(ns, policy):
     for tool, spec in policy.items():
         if ns.package:
             choices = [ns.package / 'C' / tool, ns.package / tool,
-                       ns.package / 'Wireless' / tool, ns.package / 'Developer/Profile' / tool]
+                       ns.package / 'Wireless' / tool, ns.package / 'Developer/Geiger' / tool]
         elif spec['binary'].startswith('@'):
             choices = ([ROOT / 'install/Installer'] if tool == 'Installer' else
                        [ROOT / 'third_party/wirelessmanager/WirelessManager'] if tool == 'WirelessManager' else
@@ -128,7 +128,7 @@ def binaries(ns, policy):
         found[tool] = path
     if ns.package:
         # A newly packaged executable cannot disappear behind source inventory.
-        actual = {p.name for folder in ('C', 'Wireless', 'Developer/Profile', '.')
+        actual = {p.name for folder in ('C', 'Wireless', 'Developer/Geiger', '.')
                   if (ns.package / folder).is_dir() for p in (ns.package / folder).iterdir()
                   if p.is_file() and p.read_bytes()[:4] == b'\x00\x00\x03\xf3'}
         if actual - set(found):

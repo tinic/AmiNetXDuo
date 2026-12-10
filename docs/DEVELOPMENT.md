@@ -127,15 +127,15 @@ plain `vX.Y.Z`.
 
 ## CPU profiling
 
-`tools/profiler/` is the interrupt-driven m68k sampler; the archive ships
-`Profile` and `profspin` in `Developer/Profile/` with `tools/profiler/ReadMe`,
-which holds the usage, the copy-and-run commands, the report command and the
-A1200 validation settings (priority 5, `RATE=200`, `profspin SCALE=4`, for the
-validation only). What the ReadMe does not decide for a run:
+The CPU profiler is [Geiger](https://github.com/tinic/geiger), submodule
+`third_party/geiger`; `tools/profiler/` builds `Geiger`, `geigerspin` and `geigerchain` for
+`Developer/Geiger/`, and `-DAMINETXDUO_PROFILER=ON` builds `tests/perf/prof/` on its sampler.
+Geiger's `README.md` and `doc/internals.md` hold the usage, `host/geiger-report` and the A1200
+validation settings. Change Geiger in its own repository. What its documents do not decide:
 
 | Rule | Why |
 |---|---|
-| `AMINETXDUO_AMIBERRY_EXTRA=cachesize=0`, and the emulator log must say `JIT=0`; `tools/profiler/selftest.sh` first, its containment check passing; an identical unprofiled run beside every profiled one | a JIT run samples the translator; the sampler's own kernels are the only ground truth on that machine; the throughput control |
+| `AMINETXDUO_AMIBERRY_EXTRA=cachesize=0`, and the emulator log must say `JIT=0`; Geiger's self-test first (`geigerspin` with `geiger-report --contain`, `geigerchain CALLS=8` with `--expect-stack`), both passing; an identical unprofiled run beside every profiled one | a JIT run samples the translator; the sampler's own kernels are the only ground truth on that machine; the throughput control |
 | `-DAMINETXDUO_LTO=OFF` when the report needs complete names inside `bsdsocket.library` | an LTO build samples fine, but its `ltrans` objects are gone when the report is made |
-| one emulator measurement per host at a time; size `SAMPLES` for the transfer plus command start-up and teardown | build and symbolisation can overlap it, throughput and profiles cannot; a buffer sized for the transfer alone fills before `Profile` regains control and the tail reads as sampler loss |
-| a real machine: an unprofiled receive control, then the same as `Profile ... C:iperf -s`, from the same Linux iperf 2 client; keep the raw `.prof` with the machine, accelerator, Fast RAM, SANA-II device and version, library build and peer command | an emulator profile describes that emulated machine and nothing else |
+| one emulator measurement per host at a time; size `SAMPLES` for the transfer plus command start-up and teardown | build and symbolisation can overlap it, throughput and profiles cannot; a buffer sized for the transfer alone fills before `Geiger` regains control and the tail reads as sampler loss |
+| a real machine: an unprofiled receive control, then the same as `Geiger ... C:iperf -s`, from the same Linux iperf 2 client; keep the raw `.prof` with the machine, accelerator, Fast RAM, SANA-II device and version, library build and peer command | an emulator profile describes that emulated machine and nothing else |

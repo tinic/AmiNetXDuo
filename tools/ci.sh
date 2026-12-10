@@ -326,7 +326,8 @@ host_test_targets() { # builddir
 #      429 with test_netprefs_layout: NetPrefs geometry from font metrics,
 #      split out of netprefs.c
 #      430 with test_profreport: profreport.py maps .text.<name> sections to
-#      their function under -ffunction-sections
+#      their function under -ffunction-sections (merged into
+#      perf_geiger_report with perf_prof_report at 621)
 #      432 with test_tcp_cork_send and test_sockopt_cork: the cork's
 #      NX_NO_WAIT send from the IP thread at the real send path, and
 #      TCP_NODELAY 0 through options.c with AMINETXDUO_TCP_CORK
@@ -576,7 +577,10 @@ host_test_targets() { # builddir
 #      and tools/amiga against a stub server (all hosts).
 #      622 with httprtgcvt_rows: the console's card-to-wire pixel conversion
 #      against a per-pixel reference (all hosts).
-HOST_TESTS_EXPECTED=622
+#      621: perf_prof_report and perf_profreport become one test,
+#      perf_geiger_report, when both report tools they checked are replaced
+#      by Geiger's geiger-report (all hosts).
+HOST_TESTS_EXPECTED=621
 case "$(uname -m)" in
     x86_64|amd64) ;;
     # test_inet, test_route, test_expunge, test_expunge_cork, test_select,

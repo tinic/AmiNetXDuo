@@ -6,11 +6,13 @@ A missing tool or newly added option fails the host gate instead of silently
 reducing coverage. Vendored Installer and WirelessManager contracts are tied to
 the exact binary hashes; their option sets require review when those files change.
 
-The current inventory contains 53 Amiga executables, including installer helpers,
-SSH/SCP, WirelessManager and the optional Developer/Profile commands. The suite
+The current inventory contains 54 Amiga executables, including installer helpers,
+SSH/SCP, WirelessManager and the optional Developer/Geiger commands (Geiger,
+`geigerspin` and `geigerchain`, built from `third_party/geiger`). The suite
 requires them all. Tools not shipped in the archive are outside this inventory.
-The shipped Python `profreport.py` is exercised separately by the host CLI test,
-including every declared flag, missing/truncated files and invalid arguments.
+Geiger's host report, `third_party/geiger/host/geiger-report`, is exercised
+separately by the host CLI test, including every declared flag,
+missing/truncated files and invalid arguments.
 The Installer installation/uninstallation scripts remain covered by
 `install/test/run-all.sh` and the existing Workbench installation harnesses;
 they are scripts, not LoadSeg executables.
@@ -39,7 +41,8 @@ ten-second resident shutdown period (ordinary late-exit cleanup allows three
 seconds). Windows that appear after startup are polled as well. The Installer has no batch mode. The minimal Installer script exits with `(quiet)` so a
 completion dialog does not obscure its CLI parsing. ReadArgs `?` can continue
 using defaults; resident programs keep their ordinary shutdown contract.
-The finite profiler workload has a 120-second guest deadline; other cases use
+The finite profiler self-tests (`geigerspin`, `geigerchain`) have a 120-second
+guest deadline; other cases use
 one second before resident shutdown or three seconds for an ordinary exit.
 Ordinary exit cases must finish unaided. A late exit, unexpected return code,
 missing or malformed journal, load/launch failure, unreplied close message,

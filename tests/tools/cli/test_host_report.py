@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""CLI coverage for the Python report tool shipped in Developer/Profile."""
+"""CLI coverage for geiger-report, the host side of the Developer/Geiger drawer."""
 import ast
+import importlib.machinery
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -9,13 +10,24 @@ import tempfile
 import unittest
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT / 'tools/profiler/profreport.py'
+SOURCE = ROOT / 'third_party/geiger/host/geiger-report'
 VALUES = {'--exe': 'missing.exe', '--map': 'empty.map', '--objdir': '.',
           '--nm': 'missing-nm', '--ndk': '.', '--phase': 'missing', '--top': '1',
           '--symbol': 'missing', '--max-age': '0', '--allow-stale': None,
           '--allow-unresolved': None, '--by-module': None, '--folded': 'out.folded',
-          '--trace': 'out.json', '--contain': 'missing.ranges',
+          '--trace': 'out.json', '--lines': '1', '--no-source': None,
+          '--svg': 'out.svg', '--html': 'out.html', '--contain': 'missing.ranges',
+          '--expect-stack': 'leaf<main',
           '--lib': 'exe=missing.library,name=missing.library'}
+
+
+def load_report():
+    # No .py suffix, so the loader has to be named.
+    loader = importlib.machinery.SourceFileLoader('geiger_report', str(SOURCE))
+    spec = importlib.util.spec_from_loader('geiger_report', loader)
+    report = importlib.util.module_from_spec(spec)
+    loader.exec_module(report)
+    return report
 
 
 class HostReportTests(unittest.TestCase):
@@ -25,19 +37,23 @@ class HostReportTests(unittest.TestCase):
                  and n.func.attr == 'add_argument' and n.args
                  and isinstance(n.args[0], ast.Constant)}
         self.assertEqual(names, {'profile'} | set(VALUES))
-        self.assertIn('"$ROOT/tools/profiler/profreport.py"', (ROOT/'dist/make-dist.sh').read_text())
+        # The drawer does not carry the report; its ReadMe must say where it is.
+        dist = (ROOT / 'dist/make-dist.sh').read_text()
+        self.assertIn('"$ROOT/tools/profiler/ReadMe"', dist)
+        readme = (ROOT / 'tools/profiler/ReadMe').read_text()
+        self.assertIn('geiger-report', readme)
+        self.assertIn('https://github.com/tinic/geiger', readme)
 
     def test_cli_options_and_invalid_files(self):
-        spec = importlib.util.spec_from_file_location('report', SOURCE)
-        report = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(report)
+        report = load_report()
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
             base = Path(tmp)
             f = [0] * 28
-            f[0], f[1], f[2], f[3] = report.PROF_MAGIC, 3, 1, 100
+            f[0], f[1], f[2], f[3] = report.PROF_MAGIC, 4, 1, 100
             f[4] = f[5] = 1
             f[9], f[14], f[18], f[19], f[21] = 4, 40, 227 * 312, 3546895, 4
-            blob = report.HDR.pack(*f) + report.SAMPLE.pack(0x1000, 0, 0, 0, 0)
+            blob = (report.HDR.pack(*f) + report.HDR4.pack(0, 0, 0, 0) +
+                    report.SAMPLE.pack(0x1000, 0, 0, 0, 0))
             (base/'valid.prof').write_bytes(blob)
             (base/'empty.prof').write_bytes(b'')
             (base/'short.prof').write_bytes(blob[:-1])
@@ -53,7 +69,7 @@ class HostReportTests(unittest.TestCase):
                     cases.append(['valid.prof', flag])
                     for bad in ('', 'not-a-value', 'x'*2048):
                         cases.append(['valid.prof', flag, bad])
-            for flag in ('--top', '--max-age'):
+            for flag in ('--top', '--max-age', '--lines'):
                 for val in ('-1', '0', '2147483647', '2147483648', '-2147483649', 'nan', 'inf'):
                     cases.append(['valid.prof', flag, val])
             for args in cases:
