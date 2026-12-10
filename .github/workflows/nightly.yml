@@ -9,6 +9,12 @@
 name: Nightly
 
 on:
+  # A green CI push run on main publishes at once.  GitHub starts the
+  # cron run 10 to 13 hours late, so it is only the fallback.
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -30,6 +36,10 @@ jobs:
   nightly:
     name: publish the newest main candidate
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
