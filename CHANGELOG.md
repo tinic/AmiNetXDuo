@@ -7,6 +7,8 @@ are history.
 
 ## Unreleased
 
+- The nightly pre-release now updates as soon as CI passes on `main`. The daily timer stays as a fallback; GitHub started it 10 to 13 hours late.
+
 - httpd in the fat flavour is now built with profile-guided optimisation,
   as bsdsocket.library already is. On an A1200 with a PiStorm32 (Emu68) and
   an 800x600 truecolour Workbench, the console sends 23.0 full-screen
