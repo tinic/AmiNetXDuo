@@ -2,9 +2,9 @@
 # tests/tools/run-pgo-train-all.sh.  tools/check-pgo.py reads it.
 flavour=fat
 compiler=m68k-amigaos-gcc (AmigaDev 16.2-rc25) 16.2.1b 20261010182711
-images=anxnet,bsdsocket,tls
+images=anxnet,bsdsocket,httpd,tls
 legs=A1200:a2065 A1200:xsurf100z2 A1200:ne2000_pcmcia
-source=3987ec12b6b7
+source=d56323f4f6e5
 kbytes=2048
-objects=680
-functions_executed=1472
+objects=722
+functions_executed=1954

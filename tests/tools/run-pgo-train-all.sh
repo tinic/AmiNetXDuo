@@ -38,7 +38,7 @@
 # It needs what tools/amiberry-run.sh needs: Amiberry, the Kickstart ROMs of
 # the models (AMINETXDUO_KICKSTART, AMINETXDUO_KICKSTART_A600), python3 and
 # openssl.  Legs run one after the other.  The fat flavour takes about
-# 6 minutes on the lab host, the build included.
+# 18 minutes on the lab host, the build included; the httpd load is 10.
 #
 # Output: one key=value line per leg, then one for the whole.  Exit 0 only
 # when every leg ran and wrote a profile.

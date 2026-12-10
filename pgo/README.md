@@ -58,7 +58,7 @@ No real Amiga is needed. Either:
 
   It builds the instrumented images, boots three emulated A1200s (A2065,
   X-Surf-100, PCMCIA NE2000), runs a fixed workload on each and writes
-  `pgo/fat/`. About 6 minutes.
+  `pgo/fat/`. About 18 minutes, 10 of them the httpd load.
 
 Train on the final source of a change. Two trainings of the same source
 do not give identical files, so a profile is always committed, never made
