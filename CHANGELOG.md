@@ -7,6 +7,14 @@ are history.
 
 ## Unreleased
 
+- httpd in the fat flavour is now built with profile-guided optimisation,
+  as bsdsocket.library already is. On an A1200 with a PiStorm32 (Emu68) and
+  an 800x600 truecolour Workbench, the console sends 23.0 full-screen
+  changes a second instead of 21.6, and each one takes 28.8 ms of CPU
+  instead of 31.6 ms. A keystroke comes back in 21.2 ms instead of 22.2 ms.
+  WebDAV and `/run` are the same as before. The other flavours do not
+  change.
+
 - httpd -C: the console is about four times faster when the screen changes.
   On an A1200 with a PiStorm32 (Emu68) and an 800x600 truecolour Workbench,
   a full-screen change goes from 4.3 to 20 frames a second, and a scrolling
