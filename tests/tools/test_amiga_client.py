@@ -169,14 +169,13 @@ def main():
     rc, out, err = run(["-H", host, "shot", "-o", "-"])
     check("shot", rc == 0 and out.startswith(b"\x89PNG") and "640x256x2" in err)
 
-    # Bound and not listening for the whole check: a port closed again could
-    # be taken by a parallel test that accepts and never answers, which is a
-    # 30 s client timeout instead of a refusal.
+    # A port taken and given back: refused at once.  One left bound and not
+    # listening is not refused on macOS, which drops the SYN instead.
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     dead = "127.0.0.1:%d" % s.getsockname()[1]
-    rc, _, err = run(["-H", dead, "info"])
     s.close()
+    rc, _, err = run(["-H", dead, "info"])
     check("down", rc == 3 and "amiga=down" in err)
     rc, _, _ = run(["run", "ok"])
     check("no_host", rc == 2)
