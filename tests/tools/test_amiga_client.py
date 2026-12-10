@@ -9,12 +9,14 @@ SPDX-License-Identifier: MIT
 """
 
 import http.server
+import importlib.machinery
+import io
 import json
 import os
 import socket
-import subprocess
 import sys
 import threading
+import types
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -83,10 +85,27 @@ class Stub(http.server.BaseHTTPRequestHandler):
                     {"X-Amiga-Job": "1"})
 
 
+# The client, loaded once and called in this process: a Python start per
+# case cost 36 s under the macOS sanitizer tier's load.
+AMIGA = types.ModuleType("amiga")
+importlib.machinery.SourceFileLoader("amiga", CLIENT).exec_module(AMIGA)
+
+
 def run(args, stdin=None):
-    p = subprocess.run([sys.executable, CLIENT] + args, input=stdin,
-                       capture_output=True, timeout=30)
-    return p.returncode, p.stdout, p.stderr.decode()
+    saved = sys.stdin, sys.stdout, sys.stderr
+    out, err = io.BytesIO(), io.StringIO()
+    sys.stdin = io.TextIOWrapper(io.BytesIO(stdin or b""))
+    sys.stdout = io.TextIOWrapper(out, write_through=True)
+    sys.stderr = err
+    try:
+        rc = AMIGA.main(args)
+    except SystemExit as e:
+        rc = e.code
+    finally:
+        sys.stdout.flush()
+        data = out.getvalue()
+        sys.stdin, sys.stdout, sys.stderr = saved
+    return rc, data, err.getvalue()
 
 
 def main():
