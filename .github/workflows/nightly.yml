@@ -38,8 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push')
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion != 'cancelled')
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -48,15 +48,21 @@ jobs:
           fetch-depth: 0
 
       # Docs- and tool-only pushes do not package a candidate, so walk the
-      # recent successful main runs to the newest one that did.  Any event:
-      # a dispatched full run packages one too.
+      # recent main runs to the newest one that did.  Any event: a
+      # dispatched full run packages one too.  The gate is CI's own "tier 1
+      # report" job, not the run's conclusion: a macOS job that GitHub never
+      # gave a runner is cancelled and turns the run red, but the report
+      # counts it as not run (run 48557805090).
       - name: Find the newest candidate on main
         id: pick
         run: |
           gh run list --workflow ci.yml --branch main \
-             --status success --limit 30 --json databaseId,headSha \
+             --status completed --limit 30 --json databaseId,headSha \
              --jq '.[] | "\(.databaseId) \(.headSha)"' |
           while read -r run sha; do
+            gate=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "tier 1 report") | .conclusion')
+            [ "$gate" = success ] || continue
             n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
                 --jq "[.artifacts[] | select(.name == \"release-candidate-$sha\" and (.expired | not))] | length")
             if [ "$n" = 1 ]; then
@@ -66,7 +72,7 @@ jobs:
             fi
           done
           grep -q '^sha=' "$GITHUB_OUTPUT" || {
-            echo "::error::no unexpired release candidate on main in the last 30 successful runs"
+            echo "::error::no unexpired release candidate with a passing tier 1 report in the last 30 main runs"
             exit 1
           }
 
