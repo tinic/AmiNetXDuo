@@ -16,6 +16,7 @@ import os
 import socket
 import sys
 import threading
+import time
 import types
 import urllib.parse
 
@@ -91,6 +92,17 @@ AMIGA = types.ModuleType("amiga")
 importlib.machinery.SourceFileLoader("amiga", CLIENT).exec_module(AMIGA)
 
 
+class QuickAmiga(AMIGA.Amiga):
+    """The client with a 5 s socket timeout: a stub answers in milliseconds,
+    and a case that waits is a failure to see, not 30 s to sit through."""
+
+    def __init__(self, host, timeout):
+        super().__init__(host, min(timeout, 5.0))
+
+
+AMIGA.Amiga = QuickAmiga
+
+
 def run(args, stdin=None):
     saved = sys.stdin, sys.stdout, sys.stderr
     out, err = io.BytesIO(), io.StringIO()
@@ -114,9 +126,13 @@ def main():
     host = "127.0.0.1:%d" % srv.server_address[1]
     bad = 0
 
+    t0 = [time.time()]
+
     def check(name, cond):
         nonlocal bad
-        print("%s=%s" % (name, "ok" if cond else "FAIL"))
+        now = time.time()
+        print("%s=%s ms=%d" % (name, "ok" if cond else "FAIL", (now - t0[0]) * 1000))
+        t0[0] = now
         bad += 0 if cond else 1
 
     rc, out, err = run(["-H", host, "run", "--", "ok"])
@@ -141,11 +157,14 @@ def main():
     rc, out, err = run(["-H", host, "shot", "-o", "-"])
     check("shot", rc == 0 and out.startswith(b"\x89PNG") and "640x256x2" in err)
 
+    # Bound and not listening for the whole check: a port closed again could
+    # be taken by a parallel test that accepts and never answers, which is a
+    # 30 s client timeout instead of a refusal.
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     dead = "127.0.0.1:%d" % s.getsockname()[1]
-    s.close()
     rc, _, err = run(["-H", dead, "info"])
+    s.close()
     check("down", rc == 3 and "amiga=down" in err)
     rc, _, _ = run(["run", "ok"])
     check("no_host", rc == 2)
