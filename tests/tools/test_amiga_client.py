@@ -14,6 +14,7 @@ import io
 import json
 import os
 import socket
+import socketserver
 import sys
 import threading
 import time
@@ -103,6 +104,17 @@ class QuickAmiga(AMIGA.Amiga):
 AMIGA.Amiga = QuickAmiga
 
 
+class StubServer(http.server.ThreadingHTTPServer):
+    """No socket.getfqdn() at bind: HTTPServer.server_bind() asks DNS for
+    the host's own name, which took 5 s on a macOS runner and 40 s under its
+    sanitizer tier's load."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "localhost"
+        self.server_port = self.server_address[1]
+
+
 def run(args, stdin=None):
     saved = sys.stdin, sys.stdout, sys.stderr
     out, err = io.BytesIO(), io.StringIO()
@@ -121,7 +133,7 @@ def run(args, stdin=None):
 
 
 def main():
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+    srv = StubServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     host = "127.0.0.1:%d" % srv.server_address[1]
     bad = 0
