@@ -1677,9 +1677,14 @@ skip_readback:
         {
             *encoded = fb_encode_planes(planes, out, out_cap, ty0, ty1);
         }
-        if (locked)
-            ReleaseSemaphore(&sc->LayerInfo.Lock);
     }
+
+    /* Whatever the pass came to.  Taken above whenever the screen examined
+       cleanly, and a card's read can still fail after that: released only on
+       a good pass, the lock stayed with this task and every window on the
+       screen stopped moving for good. */
+    if (locked)
+        ReleaseSemaphore(&sc->LayerInfo.Lock);
 
     if (pub)
         UnlockPubScreen(NULL, sc);
@@ -2910,6 +2915,21 @@ ULONG http_fb_wait_micros(VOID)
     }
 
     return due * 20000UL;               /* fiftieths to microseconds */
+}
+
+BOOL http_fb_ready(VOID)
+{
+    if (!fb_live || fb_closing)
+        return FALSE;
+    if (fb_tx_sent < fb_tx_len || fb_ctl_at < fb_ctl_n)
+        return FALSE;
+    if (fb_want_geom || fb_want_pal || fb_want_stat || fb_want_rtg ||
+        fb_want_ptr || fb_resync || fb_resync_due || fb_clip_changed)
+        return TRUE;
+    if (fb_pass_t0 != 0UL || fb_next_tick == 0UL)
+        return TRUE;
+
+    return (BOOL)((LONG)(fb_ticks() - fb_next_tick) >= 0L);
 }
 
 BOOL http_fb_read(ULONG now)

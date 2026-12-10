@@ -15,7 +15,7 @@ offset	lvo	aminet_callers	our_tool_mentions
 -108	getpeername	138	0
 -114	IoctlSocket	372	1
 -120	CloseSocket	755	3
--126	WaitSelect	474	19
+-126	WaitSelect	474	20
 -132	SetSocketSignals	27	0
 -138	getdtablesize	38	0
 -144	ObtainSocket	197	0

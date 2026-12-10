@@ -574,7 +574,9 @@ host_test_targets() { # builddir
 #      httpagent_api_json and amiga_client_stub: the /screen.png writer, the
 #      routes, parameters, job states and /api listing of httpd's endpoints,
 #      and tools/amiga against a stub server (all hosts).
-HOST_TESTS_EXPECTED=621
+#      622 with httprtgcvt_rows: the console's card-to-wire pixel conversion
+#      against a per-pixel reference (all hosts).
+HOST_TESTS_EXPECTED=622
 case "$(uname -m)" in
     x86_64|amd64) ;;
     # test_inet, test_route, test_expunge, test_expunge_cork, test_select,

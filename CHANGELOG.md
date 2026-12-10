@@ -7,6 +7,16 @@ are history.
 
 ## Unreleased
 
+- httpd -C: the console is about four times faster when the screen changes.
+  On an A1200 with a PiStorm32 (Emu68) and an 800x600 truecolour Workbench,
+  a full-screen change goes from 4.3 to 20 frames a second, and a scrolling
+  Shell from 4.3 to 18. The server now does the next band of a frame at once,
+  without a 20 ms wait between bands. The console still takes at most 75% of
+  the machine. The wire format does not change.
+- httpd -C: the console can no longer stop all windows on a graphics-card
+  screen. When the console could not read the screen after it locked it, it
+  did not release the layer lock.
+
 - httpd lists its addresses for scripts at `/api` and `/api.json`. Every
   answer names it in a `Link` header.
 - httpd -T: `POST /run` runs one command line and answers with its output,

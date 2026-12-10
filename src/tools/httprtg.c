@@ -13,6 +13,7 @@
 
 #include "tools.h"
 #include "httprtg.h"
+#include "httprtgcvt.h"
 
 #include <devices/timer.h>
 #include <exec/memory.h>
@@ -194,23 +195,7 @@ static ULONG rtg_cgx_read(APTR dst, UWORD dx, UWORD dy, UWORD dmod,
  * guessed at: the route fails and the screen is refused.
  */
 
-#define RTG_L_R565  0U          /* rrrrrggg gggbbbbb */
-#define RTG_L_R555  1U          /* xrrrrrgg gggbbbbb */
-#define RTG_L_B565  2U          /* bbbbbggg gggrrrrr */
-#define RTG_L_B555  3U          /* xbbbbbgg gggrrrrr */
-
-/* One source pixel, once both libraries' numbering is on the same footing.
-   `step` is source bytes a pixel, 0 meaning a format this does not read;
-   r, g, b are the byte offsets in a 24 or 32-bit pixel. */
-typedef struct RtgSrcFmt
-{
-    UBYTE step;
-    UBYTE layout;
-    UBYTE swap;
-    UBYTE r;
-    UBYTE g;
-    UBYTE b;
-} RtgSrcFmt;
+/* RTG_L_ and RtgSrcFmt are httprtgcvt.h's, with the row converters. */
 
 static const RtgSrcFmt rtg_fmt_p96_tab[RGBFB_N] =
 {
@@ -264,170 +249,6 @@ static BOOL rtg_fmt_cgx(ULONG fmt, RtgSrcFmt *out)
         return FALSE;
     *out = rtg_fmt_cgx_tab[fmt];
     return TRUE;
-}
-
-/* A 16-bit pixel repacked as R5G6B5. Five bits of green become six by repeating
-   the top bit at the bottom, so 0x1F stays full scale. */
-static UWORD rtg_565_from16(UWORD v, UBYTE layout)
-{
-    UWORD r = 0, g = 0, b = 0;
-
-    switch (layout)
-    {
-    case RTG_L_R555:
-        r = (UWORD)((v >> 10) & 0x1FU);
-        g = (UWORD)((v >> 5) & 0x1FU);
-        b = (UWORD)(v & 0x1FU);
-        g = (UWORD)((g << 1) | (g >> 4));
-        break;
-
-    case RTG_L_B565:
-        b = (UWORD)((v >> 11) & 0x1FU);
-        g = (UWORD)((v >> 5) & 0x3FU);
-        r = (UWORD)(v & 0x1FU);
-        break;
-
-    case RTG_L_B555:
-        b = (UWORD)((v >> 10) & 0x1FU);
-        g = (UWORD)((v >> 5) & 0x1FU);
-        r = (UWORD)(v & 0x1FU);
-        g = (UWORD)((g << 1) | (g >> 4));
-        break;
-
-    default:
-        return v;                       /* RTG_L_R565 is the wire format */
-    }
-
-    return (UWORD)((r << 11) | (g << 5) | b);
-}
-
-/* Byte loads throughout: a 24-bit mode puts the odd pixel on an odd address,
-   and a 68000 traps on that. */
-static VOID rtg_row16(UBYTE *dst, const UBYTE *src, UWORD pixels,
-                      UBYTE layout, UBYTE swap)
-{
-    UWORD i;
-
-    for (i = 0; i < pixels; i++)
-    {
-        UWORD v;
-
-        if (swap != 0)
-            v = (UWORD)(((UWORD)src[1] << 8) | (UWORD)src[0]);
-        else
-            v = (UWORD)(((UWORD)src[0] << 8) | (UWORD)src[1]);
-
-        v = rtg_565_from16(v, layout);
-        dst[0] = (UBYTE)(v >> 8);
-        dst[1] = (UBYTE)v;
-        src += 2;
-        dst += 2;
-    }
-}
-
-static VOID rtg_row8(UBYTE *dst, const UBYTE *src, UWORD pixels,
-                     const RtgSrcFmt *f)
-{
-    UBYTE step = f->step;
-    UBYTE ro = f->r;
-    UBYTE go = f->g;
-    UBYTE bo = f->b;
-    UWORD i;
-
-    for (i = 0; i < pixels; i++)
-    {
-        UWORD v = (UWORD)((((UWORD)(src[ro] >> 3)) << 11) |
-                          (((UWORD)(src[go] >> 2)) << 5) |
-                          ((UWORD)(src[bo] >> 3)));
-
-        dst[0] = (UBYTE)(v >> 8);
-        dst[1] = (UBYTE)v;
-        src += step;
-        dst += 2;
-    }
-}
-
-/* R5G6B5 with the two bytes of every pixel the other way round, which is what
-   Picasso96 gives a 16-bit screen on nearly every board -- the mode is named
-   R5G6B5PC.  The channels are already the wire's, so the whole conversion is a
-   byte swap, and a longword at a time does two pixels in one pass over the row.
-   Through rtg_row16() below this was the slowest thing in the readback: it held
-   every lock route to 2.7 MB/s on an emulated 68030, which is under an eighth
-   of what p96ReadPixelArray converts at, so the probe picked the driver call
-   and a mapping the console could have read directly went unused. */
-static VOID rtg_row_swap16(UBYTE *dst, const UBYTE *src, UWORD pixels)
-{
-    UWORD i = pixels;
-
-    /* Both ends longword-aligned, which a card row and the staging buffer are
-       unless one of them starts on an odd pixel.  A 68000 traps on the wide
-       load when they do not, so the test is correctness before it is speed. */
-    if ((((ULONG)dst | (ULONG)src) & 3UL) == 0UL)
-    {
-        ULONG       *d = (ULONG *)dst;
-        const ULONG *s = (const ULONG *)src;
-
-        /* Eight pixels a turn.  The swap itself is four instructions on a
-           68020 and the loop around it was most of what a two-pixel body
-           cost. */
-        while (i >= 8u)
-        {
-            ULONG a = s[0], b = s[1], c = s[2], e = s[3];
-
-            d[0] = ((a & 0xFF00FF00UL) >> 8) | ((a & 0x00FF00FFUL) << 8);
-            d[1] = ((b & 0xFF00FF00UL) >> 8) | ((b & 0x00FF00FFUL) << 8);
-            d[2] = ((c & 0xFF00FF00UL) >> 8) | ((c & 0x00FF00FFUL) << 8);
-            d[3] = ((e & 0xFF00FF00UL) >> 8) | ((e & 0x00FF00FFUL) << 8);
-            s += 4;
-            d += 4;
-            i = (UWORD)(i - 8u);
-        }
-
-        while (i >= 2u)
-        {
-            ULONG v = *s++;
-
-            *d++ = ((v & 0xFF00FF00UL) >> 8) | ((v & 0x00FF00FFUL) << 8);
-            i = (UWORD)(i - 2u);
-        }
-
-        dst = (UBYTE *)d;
-        src = (const UBYTE *)s;
-    }
-
-    while (i-- != 0u)
-    {
-        UBYTE lo = src[0];
-
-        dst[0] = src[1];
-        dst[1] = lo;
-        src += 2;
-        dst += 2;
-    }
-}
-
-/* One row of `pixels` from the card's format into the wire's. */
-static VOID rtg_cvt_row(UBYTE *dst, const UBYTE *src, UWORD pixels,
-                        const RtgSrcFmt *f)
-{
-    if (f->step != 2)
-    {
-        rtg_row8(dst, src, pixels, f);
-        return;
-    }
-
-    /* The two cases a 16-bit screen is really in.  Neither reaches the general
-       loop, which is left for the 15-bit layouts that have to repack green. */
-    if (f->layout == RTG_L_R565)
-    {
-        if (f->swap == 0)
-            memcpy(dst, src, (size_t)pixels * 2u);   /* already the wire's */
-        else
-            rtg_row_swap16(dst, src, pixels);
-        return;
-    }
-
-    rtg_row16(dst, src, pixels, f->layout, f->swap);
 }
 
 /* --------------------------------------------------------------- routes --- */

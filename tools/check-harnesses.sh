@@ -174,6 +174,7 @@ perf_test           where a megabyte of TCP goes, per primitive
 profverify          whether the SAMPLER reports the PC it thinks it does; it verifies the instrument, not the stack
 rfbil               RFB interleave measurement
 rfbprof             RFB encode profile
+fbchurn             keeps the front screen changing for the /console benchmark (tests/tools/console-bench.py)
 tcpprof             the sampling profiler itself, over _nx_ram_network_driver: the TCP/IP core only
 wireprof            the same sampler over a REAL transfer -- bsdsocket.library, the SANA-II reader and the card; the only instrument that can name a function on the driver path
 tls_bench           handshake and record timings

@@ -140,6 +140,16 @@ if(AMIGA_NDK_INCLUDE)
 endif()
 target_compile_options(chipscreen PRIVATE -Wall -Wextra)
 
+# Keeps the front screen changing at a fixed rate for the /console benchmark
+# (run-console-bench.sh): a scrolling Shell or a full-screen change.  A TEST
+# TOOL and nothing ships it.
+add_executable(fbchurn fbchurn.c)
+target_include_directories(fbchurn PRIVATE ${AMINETXDUO_CORE_INCLUDES})
+if(AMIGA_NDK_INCLUDE)
+    target_include_directories(fbchurn PRIVATE "${AMIGA_NDK_INCLUDE}")
+endif()
+target_compile_options(fbchurn PRIVATE -Wall -Wextra)
+
 add_executable(perf_test perf_test.c)
 
 # aminetxduo_net68k for the algorithm, and NOT its hook: perf_test.c defines
