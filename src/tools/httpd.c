@@ -27,6 +27,7 @@
 #include "aminetxduo/version.h"
 #include "aminetxduo/textconv.h"
 #include "aminetxduo/rfb_encode.h"
+#include "aminetxduo/pgo.h"
 
 #include <devices/timer.h>
 #include <exec/execbase.h>
@@ -8060,6 +8061,13 @@ int main(int argc, char **argv)
     (VOID)tool_sock_close(httpd_sb, lsock);
     CloseLibrary(httpd_sb);
     FreeArgs(rda);
+
+    /* The fat flavour's profile (pgo/README.md): the counts of this run, in
+       a build that makes them.  Here, after http_term_shutdown() and
+       http_job_shutdown() have waited for the Shell and job processes, which
+       run this image's code and count into the same counters.  The training
+       stops httpd with Ctrl-C, which ends at this line. */
+    AMI_PGO_DUMP();
 
     return RETURN_OK;
 }

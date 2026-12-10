@@ -2,8 +2,8 @@
  * ami_pgo_dump.c -- write the profile of an AMINETXDUO_PGO=GENERATE image.
  *
  * One copy of this file is linked into every image that is profiled:
- * bsdsocket.library, tls.library and the SANA-II devices (the CMake function
- * aminetxduo_pgo_image() adds it).  In a GENERATE build every object of the
+ * bsdsocket.library, tls.library, the SANA-II devices and httpd (the CMake
+ * function aminetxduo_pgo_image() adds it).  In a GENERATE build every object of the
  * image is compiled with -fprofile-arcs -fprofile-info-section=gcov_info: gcc
  * counts each arc in place and puts a pointer to the object's gcov_info into
  * the gcov_info section, and emits no constructor and no exit hook.  None of
@@ -15,9 +15,9 @@
  * WHEN.  The image calls AMI_PGO_DUMP() at a point where it is idle and the
  * caller is a process, because the file is written through dos.library:
  * bsdsocket.library when the stack has shut down, tls.library and a device
- * when their last opener closes.  A caller that is a plain task writes
- * nothing.  Each dump writes the counts since the image was loaded and
- * replaces the file of the dump before it.
+ * when their last opener closes, httpd when it exits.  A caller that is a
+ * plain task writes nothing.  Each dump writes the counts since the image was
+ * loaded and replaces the file of the dump before it.
  *
  * WHERE.  ONE file per image, AMINETXDUO_PGO_OUT/<image>.pgo, not one file
  * per object: an object's path below the build directory is over 107

@@ -554,6 +554,15 @@ aminetxduo_add_tool(tool_httpd   httpd    SOURCES httpd.c httpdate.c tooltz.c ht
 
 target_link_libraries(tool_httpd PRIVATE aminetxduo_rfb)
 
+# httpd is a profiled image of the fat flavour (pgo/README.md): the console
+# encoder and the RTG conversion are its hot code.  It writes its counts when
+# it exits (AMI_PGO_DUMP() at the end of main()).  After the map option of
+# aminetxduo_add_tool(), so that --no-gc-sections wins in a GENERATE build.
+# The /shell and /run processes count into the same counters with
+# -fprofile-update=single.  On one CPU an increment can be lost only when a
+# task switch falls inside it; -fprofile-correction absorbs that.
+aminetxduo_pgo_image(tool_httpd httpd)
+
 # httpd's terminal page, beside the binary that serves it.
 #
 # COPIED, NOT BUILT.  web/shell.html is a COMMITTED artifact: the sources

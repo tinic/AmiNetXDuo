@@ -195,10 +195,11 @@ endif()
 #   GENERATE  instrumented images: every object counts its arcs
 #             (-fprofile-arcs) and lists its gcov_info in the gcov_info
 #             section.  The images that aminetxduo_pgo_image() names --
-#             bsdsocket.library, tls.library and the SANA-II devices -- write
-#             their counts to AMINETXDUO_PGO_OUT/<image>.pgo
+#             bsdsocket.library, tls.library, the SANA-II devices and
+#             httpd -- write their counts to AMINETXDUO_PGO_OUT/<image>.pgo
 #             (src/common/ami_pgo_dump.c): the stack when it shuts down,
-#             tls.library and a device when their last opener closes.
+#             tls.library and a device when their last opener closes, httpd
+#             when it exits.
 #             tests/tools/run-pgo-train-all.sh runs such a build in Amiberry
 #             and writes the profile directory.  Arc counters only:
 #             -fprofile-generate's value profilers call calloc(), which the

@@ -13,9 +13,15 @@ other flavours do not use a profile.
 - `profile.txt`: the compiler, the images, the emulated machines and cards,
   and the source commit of the training.
 
-The training covers `bsdsocket.library`, `tls.library` and
-`anxnet.device`. `anxgenet.device`, `anxzz9000.device` and
-`anxwifipi.device` have no emulated card, so they have no counts.
+The training covers `bsdsocket.library`, `tls.library`, `anxnet.device`
+and `httpd`. `anxgenet.device`, `anxzz9000.device` and `anxwifipi.device`
+have no emulated card, so they have no counts.
+
+httpd is trained on the first leg (`tests/tools/run-pgo-train.sh -H`). The
+host sends it a fixed load (`tests/tools/pgo-httpd-load.py`): WebDAV,
+`/run`, `/screen.png`, `/input`, `/console` on a chipset screen and on an
+800x600 32-bit screen of Amiberry's graphics card, and `/shell`. Then it
+stops httpd, and httpd writes its counts as it exits.
 
 ## The toolchain
 
@@ -44,13 +50,15 @@ No real Amiga is needed. Either:
 
 - Run the Emulator workflow by hand with `run_pgo_train` ticked. Copy the
   two files of its `pgo-fat` artifact to `pgo/fat/` and open a pull request.
-- Or, on a host with Amiberry and the Kickstart ROMs (`AMINETXDUO_KICKSTART`):
+- Or, on a host with Amiberry, the Kickstart ROMs (`AMINETXDUO_KICKSTART`),
+  the Workbench 3.1 disks (`AMINETXDUO_ADF_DIR`), Picasso96
+  (`AMINETXDUO_P96_DIR`) and Xvfb:
 
       tests/tools/run-pgo-train-all.sh -p fat
 
   It builds the instrumented images, boots three emulated A1200s (A2065,
   X-Surf-100, PCMCIA NE2000), runs a fixed workload on each and writes
-  `pgo/fat/`. About 6 minutes.
+  `pgo/fat/`. About 18 minutes, 10 of them the httpd load.
 
 Train on the final source of a change. Two trainings of the same source
 do not give identical files, so a profile is always committed, never made
