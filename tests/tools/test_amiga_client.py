@@ -14,8 +14,10 @@ import io
 import json
 import os
 import socket
+import socketserver
 import sys
 import threading
+import time
 import types
 import urllib.parse
 
@@ -91,6 +93,28 @@ AMIGA = types.ModuleType("amiga")
 importlib.machinery.SourceFileLoader("amiga", CLIENT).exec_module(AMIGA)
 
 
+class QuickAmiga(AMIGA.Amiga):
+    """The client with a 5 s socket timeout: a stub answers in milliseconds,
+    and a case that waits is a failure to see, not 30 s to sit through."""
+
+    def __init__(self, host, timeout):
+        super().__init__(host, min(timeout, 5.0))
+
+
+AMIGA.Amiga = QuickAmiga
+
+
+class StubServer(http.server.ThreadingHTTPServer):
+    """No socket.getfqdn() at bind: HTTPServer.server_bind() asks DNS for
+    the host's own name, which took 5 s on a macOS runner and 40 s under its
+    sanitizer tier's load."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "localhost"
+        self.server_port = self.server_address[1]
+
+
 def run(args, stdin=None):
     saved = sys.stdin, sys.stdout, sys.stderr
     out, err = io.BytesIO(), io.StringIO()
@@ -109,14 +133,18 @@ def run(args, stdin=None):
 
 
 def main():
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+    srv = StubServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     host = "127.0.0.1:%d" % srv.server_address[1]
     bad = 0
 
+    t0 = [time.time()]
+
     def check(name, cond):
         nonlocal bad
-        print("%s=%s" % (name, "ok" if cond else "FAIL"))
+        now = time.time()
+        print("%s=%s ms=%d" % (name, "ok" if cond else "FAIL", (now - t0[0]) * 1000))
+        t0[0] = now
         bad += 0 if cond else 1
 
     rc, out, err = run(["-H", host, "run", "--", "ok"])
@@ -141,6 +169,8 @@ def main():
     rc, out, err = run(["-H", host, "shot", "-o", "-"])
     check("shot", rc == 0 and out.startswith(b"\x89PNG") and "640x256x2" in err)
 
+    # A port taken and given back: refused at once.  One left bound and not
+    # listening is not refused on macOS, which drops the SYN instead.
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     dead = "127.0.0.1:%d" % s.getsockname()[1]
