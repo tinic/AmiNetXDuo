@@ -250,13 +250,13 @@ struct TLSLibBase
     APTR                    tb_SegList;
 
     /*
-     * Five longwords that let tools/profiler find this library's seglist, so
+     * Five longwords that let Geiger (third_party/geiger) find this library's seglist, so
      * a profile of a program that uses tls.library names the functions inside
      * it.  Without them the whole library is one bar.  Exec publishes struct
      * Library and nothing after it, so the seglist sits at an offset only this
      * source knows.  The profiler scans the base's positive half for the
      * magic, and checks tb_ProfLibBase against where it found the record.
-     * See tools/profiler/prof.h, "HOW A LIBRARY LETS ITS SEGLIST BE FOUND".
+     * See third_party/geiger/src/sampler.h, "HOW A LIBRARY LETS ITS SEGLIST BE FOUND".
      */
     ULONG                   tb_ProfMagic;
     ULONG                   tb_ProfSize;

@@ -356,13 +356,12 @@
       "UNIT": "1"
     }
   },
-  "Profile": {
-    "binary": "tools/profiler/Profile",
-    "source": "tools/profiler/profile.c",
+  "Geiger": {
+    "binary": "tools/profiler/Geiger",
+    "source": "third_party/geiger/src/geiger.c",
     "parser": "readargs",
     "mode": "interrupt",
     "base": {
-      "COMMAND": "SYS:c/CliControl",
       "SAMPLES": "16"
     },
     "values": {
@@ -375,6 +374,11 @@
       "TOP": "5",
       "WATCH": "missing.library/0/16",
       "WATCHMAX": "16",
+      "ATTACH": "input.device",
+      "SYSTEM": true,
+      "SECONDS": "1",
+      "CALLS": "8",
+      "CALLSCAN": "16",
       "QUIET": true,
       "COMMAND": "SYS:c/CliControl"
     }
@@ -683,9 +687,22 @@
       "IPV6": true
     }
   },
-  "profspin": {
-    "binary": "tools/profiler/profspin",
-    "source": "tools/profiler/profspin.c",
+  "geigerchain": {
+    "binary": "tools/profiler/geigerchain",
+    "source": "third_party/geiger/test/geigerchain.c",
+    "parser": "readargs",
+    "mode": "exit",
+    "base": {
+      "N": "1000"
+    },
+    "values": {
+      "N": "1000"
+    },
+    "seconds": 120
+  },
+  "geigerspin": {
+    "binary": "tools/profiler/geigerspin",
+    "source": "third_party/geiger/test/geigerspin.c",
     "parser": "readargs",
     "mode": "exit",
     "base": {

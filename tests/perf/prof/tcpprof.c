@@ -9,7 +9,7 @@
 #include "nx_api.h"
 #include "nx_packet.h"
 
-#include "prof.h"
+#include "sampler.h"
 #include "aminetxduo/compat.h"
 
 #include <exec/types.h>
@@ -294,7 +294,7 @@ static VOID t_case(const char *what, const char *file,
 {
 ULONG ms;
 
-    if (!prof_start(T_MAX_SAMPLES, T_RATE))
+    if (!prof_start(T_MAX_SAMPLES, T_RATE, PROF_ANY_CHANNEL))
     {
         prof_log("FATAL: prof_start: %s", prof_error());
         t_failures++;
@@ -311,7 +311,7 @@ ULONG ms;
              what, (long)(T_XFER_BYTES / 1024UL), (long)ms,
              (long)(ms ? (T_XFER_BYTES / 1024UL) * 1000UL / ms : 0UL),
              (long)prof_stored(), (long)prof_hit_count(),
-             (long)prof_cia_count(), (long)prof_drop_count());
+             (long)prof_own_count(), (long)prof_drop_count());
 
     if (prof_odd_formats() != 0UL)
     {
@@ -398,6 +398,10 @@ int main(void)
 UINT status;
 
     prof_log("AmiNetXDuo, TCP transfer under the PC sampler");
+
+    /* NetX Duo and this program are one executable: its hunks are the
+       profiled program in both files. */
+    prof_target_is_self();
 
     memset(t_src_buf, 0x5A, sizeof(t_src_buf));
 

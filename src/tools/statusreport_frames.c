@@ -70,7 +70,7 @@ static BOOL sr_task_listed(const struct Task *task)
  * bsdsocket.library's seglist, from the tag it keeps in its base for a
  * profiler (struct BsdProfSegTag, src/bsdsocket/bsdsocket_internal.h): magic,
  * size, base, seglist, and a fifth longword that brings the sum to zero.
- * Found by scanning, as tools/profiler does; 0 when it is not there.
+ * Found by scanning, as Geiger (third_party/geiger) does; 0 when it is not there.
  */
 #define SR_SEGTAG_MAGIC 0x50534731UL    /* 'PSG1' */
 #define SR_SEGTAG_SIZE  20UL

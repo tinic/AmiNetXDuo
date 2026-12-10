@@ -135,7 +135,8 @@ IDENT_RE = re.compile(r'[A-Za-z_]\w*')
 # with our flags.  Host-only test drivers are left out -- the pins are no-ops
 # off m68k and nothing there is linked into an image.
 SCAN = [
-    "src", "port", "include", "developer/include", "tests", "tools/profiler",
+    "src", "port", "include", "developer/include", "tests",
+    "third_party/geiger/src", "third_party/geiger/test",
     "bench", "developer/examples", "install/test", "lto-repro",
     "third_party/netxduo/common", "third_party/netxduo/crypto_libraries",
     "third_party/netxduo/nx_secure/src", "third_party/netxduo/nx_secure/inc",

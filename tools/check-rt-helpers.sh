@@ -26,7 +26,7 @@ BUILD="${1:-}"
 [ -n "$BUILD" ] || { echo "usage: check-rt-helpers.sh <build-dir>" >&2; exit 2; }
 
 # Where the archive's binaries are built.  src/tools holds the commands,
-# tools/profiler the two the Developer drawer carries.
+# tools/profiler the three the Developer/Geiger drawer carries.
 DIRS="
 src/tools
 src/bsdsocket

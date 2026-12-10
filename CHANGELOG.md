@@ -7,6 +7,16 @@ are history.
 
 ## Unreleased
 
+- The CPU profiler is now Geiger, the same profiler in its own repository
+  (https://github.com/tinic/geiger). The archive has `Developer/Geiger/`
+  in place of `Developer/Profile/`: `Profile` is now `Geiger`, and
+  `profspin` is now `geigerspin`. The new `geigerchain` self-test checks
+  call stacks, and `Geiger.guide` is the manual. Geiger can record call
+  stacks (`CALLS=`, `CALLSCAN=`), attach to a running program (`ATTACH=`)
+  or sample the whole machine (`SYSTEM`, `SECONDS=`). Its profile file has
+  a new version: read it with Geiger's `geiger-report`. The old
+  `profreport.py` is no longer in the archive.
+
 - The nightly pre-release now updates as soon as CI passes on `main`. The daily timer stays as a fallback; GitHub started it 10 to 13 hours late.
 
 - httpd in the fat flavour is now built with profile-guided optimisation,

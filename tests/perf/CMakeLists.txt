@@ -33,25 +33,18 @@ if(NOT CMAKE_CROSSCOMPILING)
                  COMMAND "${Python3_EXECUTABLE}"
                          "${CMAKE_CURRENT_SOURCE_DIR}/test_stallgaps.py")
 
-        # prof-report.py had no coverage at all, which is how it shipped a
-        # symbol table that put every symbol of an object at every address the
-        # object contributed to.  The profile named a rare trim path at 2.4%
-        # and left the per-segment function out; the campaign chased duplicate
-        # data on the strength of it.  Hermetic -- a synthetic map and a
-        # stubbed nm, no toolchain and no build.
-        add_test(NAME perf_prof_report
+        # geiger-report, the reader for every profile taken here.  The
+        # tree's two earlier readers, tools/prof-report.py and
+        # tools/profiler/profreport.py, each shipped a symbol table that put
+        # every symbol of an object at every address the object contributed
+        # to.  The profile named a rare trim path at 2.4% and left the
+        # per-segment function out; the campaign chased duplicate data on the
+        # strength of it.  Their checks now hold Geiger's reader to the same
+        # property.  Hermetic -- a synthetic map and a stubbed nm, no
+        # toolchain and no build.
+        add_test(NAME perf_geiger_report
                  COMMAND "${Python3_EXECUTABLE}"
-                         "${CMAKE_CURRENT_SOURCE_DIR}/test_prof_report.py")
-
-        # profreport.py, the tree's own copy of the same parser, had the bug
-        # again as a collapse (base_section) instead of a bare-name match:
-        # it mapped .text.<name> to .text before the suffix could name the
-        # function, so every symbol of an object landed at every address the
-        # object contributed to.  Two .text.<fn> sections, both nm values
-        # zero, is the smallest case that shows it.
-        add_test(NAME perf_profreport
-                 COMMAND "${Python3_EXECUTABLE}"
-                         "${CMAKE_CURRENT_SOURCE_DIR}/test_profreport.py")
+                         "${CMAKE_CURRENT_SOURCE_DIR}/test_geiger_report.py")
 
         # The Roadshow RX-gap verdict (gap / no material gap / inconclusive,
         # docs/plans/roadshow-rx-gap.md) on synthetic boots, and the peer
@@ -201,7 +194,7 @@ if(CMAKE_CROSSCOMPILING)
     set_target_properties(fitzbench PROPERTIES OUTPUT_NAME "FitzBench")
 
     # A linker map, because this is the program tests/perf/run-stackprof.sh
-    # points tools/profiler/Profile at, and profreport.py cannot name a
+    # points Geiger (tools/profiler) at, and geiger-report cannot name a
     # file-static without one: the linker drops those from HUNK_SYMBOL and the
     # only route back is where the map placed each object plus nm on it.
     # Without it every sample in a static lands silently on the preceding
@@ -525,8 +518,9 @@ endif()
 
 # ---------------------------------------------------------- the sampler ----
 #
-# -DAMINETXDUO_PROFILER=ON only.  See prof/CMakeLists.txt for what it is and
-# how it is verified before anything it prints is believed.
+# -DAMINETXDUO_PROFILER=ON only: three programs on Geiger's sampler.  See
+# prof/CMakeLists.txt for what they are and how the sampler is verified
+# before anything it prints is believed.
 add_subdirectory(prof)
 
 # WbJitter: the CPU a Workbench-priority task waits for while the stack moves

@@ -28,3 +28,7 @@
 	path = third_party/shelltools
 	url = https://github.com/tinic/shelltools.git
 	branch = main
+[submodule "third_party/geiger"]
+	path = third_party/geiger
+	url = https://github.com/tinic/geiger.git
+	branch = main

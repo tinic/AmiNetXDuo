@@ -94,9 +94,9 @@ CPUARG=()
 [ -z "${CLOCK:-}" ] || CPUARG+=(-k "$CLOCK")
 
 if [ "${AMINETXDUO_PROFILE:-0}" = "1" ]; then
-    case "$BUILD" in /*) PROF="$BUILD/tools/profiler/Profile" ;;
-                      *) PROF="$ROOT/$BUILD/tools/profiler/Profile" ;; esac
-    [ -x "$PROF" ] || { echo "build the Profile target first" >&2; exit 2; }
+    case "$BUILD" in /*) PROF="$BUILD/tools/profiler/Geiger" ;;
+                      *) PROF="$ROOT/$BUILD/tools/profiler/Geiger" ;; esac
+    [ -x "$PROF" ] || { echo "build the Geiger target first" >&2; exit 2; }
     set +e
     "$ROOT/tools/amiberry-run.sh" -N "$BOARD" -B "$IFACE" -m "$MODEL" \
          -t "$TIMEOUT" "${CPUARG[@]}" \

@@ -146,12 +146,12 @@ fi
 FITZ="$ROOT/build/fitz/Fitz/fitz"
 BENCH="$BUILD/tests/perf/FitzBench"
 SMOKE="$BUILD/src/tools/ToolsSmoke"
-PROF="$BUILD/tools/profiler/Profile"
+PROF="$BUILD/tools/profiler/Geiger"
 for f in "$FITZ" "$BENCH" "$SMOKE"; do
     [ -f "$f" ] || { echo "missing $f, build the tree first" >&2; exit 2; }
 done
 [ "$PROFILE" = 0 ] || [ -f "$PROF" ] || {
-    echo "missing $PROF -- cmake --build $BUILD --target Profile" >&2; exit 2; }
+    echo "missing $PROF -- cmake --build $BUILD --target Geiger" >&2; exit 2; }
 
 A2065="${AMINETXDUO_A2065:-$ROOT/build/a2065.device}"
 [ -f "$A2065" ] || { echo "no a2065.device, set AMINETXDUO_A2065" >&2; exit 2; }
@@ -264,7 +264,7 @@ if [ -n "$CMD_ADDIF" ]; then cp "$CMD_ADDIF" "$STAGE/AddNetInterface"; fi
 if [ -n "$CMD_STAT" ] && [ -f "$CMD_STAT" ]; then cp "$CMD_STAT" "$STAGE/NetStat"; fi
 cp "$FITZ"  "$STAGE/fitz"
 cp "$BENCH" "$STAGE/FitzBench"
-[ "$PROFILE" = 0 ] || cp "$PROF" "$STAGE/Profile"
+[ "$PROFILE" = 0 ] || cp "$PROF" "$STAGE/Geiger"
 
 if [ "$STACK" = amitcpng ] && [ -d "$NGDIR/db" ]; then
     mkdir -p "$STAGE/AmiTCP"
@@ -280,7 +280,7 @@ fi
     # rather than the plan.  DIAG stops by writing nothing more.
     PROF_QUIET=QUIET
     [ -z "${AMINETXDUO_PROF_VERBOSE:-}" ] || PROF_QUIET=
-    PROF_PREFIX="SYS:Profile $PROF_QUIET OUT=DH0:fitz.prof FOLDED=DH0:fitz.folded${AMINETXDUO_PROF_WATCH:+ WATCH=$AMINETXDUO_PROF_WATCH}"
+    PROF_PREFIX="SYS:Geiger $PROF_QUIET OUT=DH0:fitz.prof FOLDED=DH0:fitz.folded${AMINETXDUO_PROF_WATCH:+ WATCH=$AMINETXDUO_PROF_WATCH}"
 
     if [ "$DIAG" = 1 ]; then
         [ ! -f "$STAGE/NetStat" ] || echo "SYS:NetStat $STATARGS"
@@ -314,7 +314,7 @@ STAGED=("$STAGE/commands.txt" "$STAGE/devs" "$STAGE/libs"
         "$STAGE/fitz" "$STAGE/FitzBench")
 [ -f "$STAGE/AddNetInterface" ] && STAGED+=("$STAGE/AddNetInterface")
 [ -f "$STAGE/NetStat" ] && STAGED+=("$STAGE/NetStat")
-[ "$PROFILE" = 0 ] || STAGED+=("$STAGE/Profile")
+[ "$PROFILE" = 0 ] || STAGED+=("$STAGE/Geiger")
 [ -d "$STAGE/AmiTCP" ] && STAGED+=("$STAGE/AmiTCP")
 
 CAPDIR="$ROOT/build/losscap-$TAG"

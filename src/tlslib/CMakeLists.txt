@@ -174,7 +174,7 @@ if(AMINETXDUO_TLSLIB_LINK)
     # --gc-sections is only 308 bytes here -- src/tls/ and nx_crypto are already
     # close to one function per file -- but it costs nothing and keeps the three
     # libraries linking the same way.
-    # A link map so tools/profiler/profreport.py --lib can name functions
+    # A link map so third_party/geiger/host/geiger-report --lib can name functions
     # INSIDE tls.library; without it the whole library is one bar.
     target_link_options(tls_library PRIVATE -nostartfiles -Wl,--gc-sections
                         "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/tls.library.map"
@@ -197,7 +197,7 @@ if(AMINETXDUO_TLSLIB_LINK)
     endif()
 
     # Before the size is printed, so the number reported is the number that
-    # ships.  Same reasoning as src/tools/: profreport.py reads the linker map
+    # ships.  Same reasoning as src/tools/: geiger-report reads the linker map
     # and the objects rather than HUNK_SYMBOL, so the symbol table is 22 KB
     # nothing on the Amiga reads.
     if(CMAKE_STRIP AND NOT AMINETXDUO_KEEP_SYMBOLS)

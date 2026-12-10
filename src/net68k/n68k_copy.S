@@ -102,7 +102,7 @@ N68K_MV_SYM(_n68k_copy_bytes):
 |
 | This routine is the memcpy() of this tree, and the calls it gets are mostly
 | small: a 20-byte TCP header per received packet is one of the three callers
-| Profile WATCH proved over an A600 transfer.  Saving d2-d7/a2-a3 and putting
+| Geiger WATCH proved over an A600 transfer.  Saving d2-d7/a2-a3 and putting
 | them back is sixteen longword accesses, about what twenty bytes of copying
 | costs, and the entry below paid it before it had looked at the length.
 |

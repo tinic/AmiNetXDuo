@@ -648,7 +648,7 @@ static void add_seglist(BPTR seg, UWORD mod, UBYTE kind)
     }
 }
 
-#define SEGTAG_MAGIC 0x50534731UL           /* 'PSG1', tools/profiler/prof.h */
+#define SEGTAG_MAGIC 0x50534731UL           /* 'PSG1', third_party/geiger/src/sampler.h */
 
 static BPTR segtag(struct Library *lib)
 {

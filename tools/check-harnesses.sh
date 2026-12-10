@@ -171,10 +171,10 @@ crypto68k_ec_bench  P-256 against reference elliptic curve operations
 crypto68k_amissl    ours against AmiSSL; needs an SDK this tree does not vendor
 n68kmv              times every multiversioned inner loop against the others
 perf_test           where a megabyte of TCP goes, per primitive
-profverify          whether the SAMPLER reports the PC it thinks it does; it verifies the instrument, not the stack
+profverify          whether Geiger's SAMPLER reports the PC it thinks it does; it verifies the instrument, not the stack
 rfbil               RFB interleave measurement
 rfbprof             RFB encode profile
-tcpprof             the sampling profiler itself, over _nx_ram_network_driver: the TCP/IP core only
+tcpprof             Geiger's sampler over _nx_ram_network_driver: the TCP/IP core only
 wireprof            the same sampler over a REAL transfer -- bsdsocket.library, the SANA-II reader and the card; the only instrument that can name a function on the driver path
 tls_bench           handshake and record timings
 test_ptrprobe       where an injected IECLASS_POINTERPOS lands, per display mode; a measured table
@@ -280,7 +280,6 @@ SELFTEST_GLOB='tests/*/*-verdict-selftest.sh'
 # Not a gate, with the reason.  Held both directions: an exemption something
 # does run is an error.
 SELFTEST_EXEMPT="
-tools/profiler/selftest.sh  proves the profiler end to end and needs an emulator, a ROM and a build configured with AMINETXDUO_PROFILER=ON; the profiler is an instrument and profverify is its gate
 "
 declare -A SELFTEST_WHY
 while read -r t why; do
@@ -307,8 +306,8 @@ while IFS= read -r st; do
 
     if [ -z "$named" ]; then
         # THIS SCRIPT IS NOT A RUNNER, and it took itself for one: the
-        # exemption table above names tools/profiler/selftest.sh, which is a
-        # mention, so the exempt row reported itself as run.
+        # exemption table above named tools/profiler/selftest.sh, which was
+        # a mention, so the exempt row reported itself as run.
         while IFS= read -r f; do
             case "$f" in "$st"|"${BASH_SOURCE[0]#./}"|tools/check-harnesses.sh)
                 continue ;; esac

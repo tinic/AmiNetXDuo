@@ -42,7 +42,7 @@ if [ "$STACK" = ours ]; then
 for f in src/bsdsocket/bsdsocket.library src/tools/NetTrace src/tools/AddNetInterface; do
     [ -f "$BUILD/$f" ] || fail "build_missing:$f"
 done
-[ "$PROF" = 0 ] || [ -f "$BUILD/tools/profiler/Profile" ] || fail "build_missing:Profile"
+[ "$PROF" = 0 ] || [ -f "$BUILD/tools/profiler/Geiger" ] || fail "build_missing:Geiger"
 fi
 
 # The ROM for this model, by the same rule amiberry-run.sh uses.

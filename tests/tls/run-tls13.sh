@@ -96,10 +96,10 @@ cp "$FETCH"         "$STAGE/fetch"
 
 PROFARG=""
 if [ "${AMINETXDUO_PROFILE:-0}" = "1" ]; then
-    PROF="$BUILD/tools/profiler/Profile"
-    [ -x "$PROF" ] || { echo "build the Profile target first" >&2; exit 2; }
-    cp "$PROF" "$STAGE/Profile"
-    PROFARG="SYS:Profile OUT=DH0:tls.prof FOLDED=DH0:tls.folded "
+    PROF="$BUILD/tools/profiler/Geiger"
+    [ -x "$PROF" ] || { echo "build the Geiger target first" >&2; exit 2; }
+    cp "$PROF" "$STAGE/Geiger"
+    PROFARG="SYS:Geiger OUT=DH0:tls.prof FOLDED=DH0:tls.folded "
 fi
 
 grep -v -e ' rsa2\.test$' -e ' ec2\.test$' -e ' pss2\.test$' \
@@ -169,7 +169,7 @@ CPUARG=()
 set +e
 "$ROOT/tools/emu-net-run.sh" -n -m "$MODEL" -t "$TIMEOUT" "${CPUARG[@]}" \
     "$SMOKE" "$STAGE/devs" "$STAGE/libs" "$STAGE/AddNetInterface" \
-    "$STAGE/fetch" ${PROFARG:+"$STAGE/Profile"} "$STAGE/commands.txt"
+    "$STAGE/fetch" ${PROFARG:+"$STAGE/Geiger"} "$STAGE/commands.txt"
 RC=$?
 set -e
 

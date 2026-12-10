@@ -1071,11 +1071,13 @@ endif()
 # does one `fetch` cost, and what fraction of the wall clock are they?" can
 # be answered by measurement rather than by arithmetic on a throughput delta --
 # see the census note in src/bsdsocket/netx_call.c.
-# Build tests/perf/prof: a timer-driven PC sampler and the two binaries that
-# use it.  OFF, and it stays OFF, it is a tool for answering where the 78%
-# of a transfer that tests/perf/perf_test.c cannot account for actually goes,
-# not something the library ships.  It adds nothing to src/.
-option(AMINETXDUO_PROFILER "Build the PC sampling profiler in tests/perf/prof" OFF)
+# Build tests/perf/prof: profverify, tcpprof and wireprof, three programs
+# that link Geiger's PC sampler (third_party/geiger/src/sampler.c).  OFF, and
+# it stays OFF, it is a tool for answering where the 78% of a transfer that
+# tests/perf/perf_test.c cannot account for actually goes, not something the
+# library ships.  It adds nothing to src/.  Geiger itself, the shipped
+# profiler, is built in every cross configuration (tools/profiler).
+option(AMINETXDUO_PROFILER "Build the sampler programs in tests/perf/prof" OFF)
 
 # EIGHT PER CENT OF THE RECEIVE PROFILE SITS IN THREE SYMBOLS WHOSE CONTENTS
 # THE TOOL CANNOT SEE.  `_bsd_recv_iov` 2.7 is bsd_recv_tcp() inlined into it
@@ -1737,7 +1739,7 @@ target_include_directories(threadx PUBLIC
 # The hot translation units, at -O2.
 #
 # Everything else stays -Os; see the note at the top of this file.  These were
-# picked from a ranked profile of an A600 fitz transfer and from Profile WATCH
+# picked from a ranked profile of an A600 fitz transfer and from Geiger WATCH
 # over the copy routine, which named its callers.  -O2 mainly buys inlined
 # small copies here: at -Os GCC calls memcpy for a 20-byte struct assignment,
 # and nx_tcp_socket_packet_process does exactly that once per received packet.
@@ -2064,11 +2066,12 @@ add_subdirectory(src/tools)
 # warning gate and the host round-trip cover it from the start.
 add_subdirectory(src/rfb)
 
-# Profile, the sampling profiler.  Built for every cross configuration and
-# packed in the archive: it depends on nothing in this tree, it is useful to
-# anyone with an Amiga and a program that is slower than they expected, and it
-# is the only way to see what this stack costs on real hardware, no emulator
-# above a 68020 has a usable cycle model.  tools/profiler/CMakeLists.txt.
+# Geiger, the sampling profiler, from the third_party/geiger submodule.  Built
+# for every cross configuration and packed in the archive: it depends on
+# nothing in this tree, it is useful to anyone with an Amiga and a program
+# that is slower than they expected, and it is the only way to see what this
+# stack costs on real hardware, no emulator above a 68020 has a usable cycle
+# model.  tools/profiler/CMakeLists.txt.
 add_subdirectory(tools/profiler)
 
 # forbidrec, every Forbid()/Disable() hold on a running machine, with its
@@ -2093,7 +2096,7 @@ if(CMAKE_CROSSCOMPILING)
 
     add_custom_target(release_payload)
     add_dependencies(release_payload
-        release_libraries tools Profile profspin codesets_library)
+        release_libraries tools Geiger geigerspin geigerchain codesets_library)
     if(TARGET tls_library)
         add_dependencies(release_payload tls_library certstore)
     endif()

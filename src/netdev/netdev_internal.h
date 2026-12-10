@@ -294,12 +294,12 @@ typedef struct NetdevUnit
 } NetdevUnit;
 
 /*
- * Let tools/profiler/Profile recover this device's LoadSeg hunks.  A device
+ * Let Geiger (third_party/geiger) recover this device's LoadSeg hunks.  A device
  * base is private past struct Device, so the profiler cannot safely read
  * nd_SegList at a fixed offset.  Instead it scans the positive half for this
  * self-validating five-longword record, then verifies that the device's LVO
  * targets lie inside the reported hunks.  The convention is documented in
- * tools/profiler/prof.h; it is repeated here so the shipped driver does not
+ * third_party/geiger/src/sampler.h; it is repeated here so the shipped driver does not
  * depend on a development tool's header.
  */
 #define NETDEV_PROF_SEGTAG_MAGIC   0x50534731UL    /* 'PSG1' */

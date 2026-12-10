@@ -18,8 +18,9 @@
  *   wireprof <peer> [port] [seconds]
  *
  * The far end is `iperf -c <guest>`, exactly as tests/tools/run-iperf.sh
- * arranges for tcp-rx.  Read the result with tools/prof-report.py, and build
- * with -DAMINETXDUO_LTO=OFF or the report blames crt0.o.
+ * arranges for tcp-rx.  Read the result with
+ * third_party/geiger/host/geiger-report, and build with
+ * -DAMINETXDUO_LTO=OFF or the report blames crt0.o.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -35,7 +36,7 @@
 
 #include <stdlib.h>
 
-#include "prof.h"
+#include "sampler.h"
 
 /* One second of samples at the rate tcpprof uses, times the longest run this
    is meant for.  The buffer is the only thing here that is large. */
@@ -62,7 +63,6 @@ int main(int argc, char **argv)
     if (argc < 2)
     {
         prof_log("usage: wireprof <peer> [port] [seconds]");
-        prof_log_flush();
         return (RETURN_ERROR);
     }
 
@@ -70,7 +70,6 @@ int main(int argc, char **argv)
     if (sb == NULL)
     {
         prof_log("FATAL: bsdsocket.library did not open");
-        prof_log_flush();
         return (RETURN_FAIL);
     }
 
@@ -119,7 +118,8 @@ int main(int argc, char **argv)
     /* Sampling starts AFTER the connection is up: the accept and the three-way
        handshake are not what this is for, and they would be attributed to the
        transfer phase. */
-    if (!prof_start(W_MAX_SAMPLES, W_RATE))
+    prof_target_is_self();
+    if (!prof_start(W_MAX_SAMPLES, W_RATE, PROF_ANY_CHANNEL))
     {
         prof_log("FATAL: prof_start: %s", prof_error());
         iperf_abort(&run);
@@ -161,7 +161,6 @@ int main(int argc, char **argv)
     prof_free();
 
 done:
-    prof_log_flush();
     CloseLibrary(sb);
     return (rc);
 }

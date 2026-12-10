@@ -412,7 +412,7 @@ for p in $PROGRAMS; do
 done
 
 # A linker map per program: tools/check-pcrel-exact.py reads every input object
-# back through it, and tools/profiler/profreport.py cannot name a file-static
+# back through it, and third_party/geiger/host/geiger-report cannot name a file-static
 # function without one (the linker drops those from HUNK_SYMBOL).  One make
 # invocation writes one -Wl,-Map path for every link it runs, so each program
 # is made on its own below.

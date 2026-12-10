@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "prof.h"
+#include "sampler.h"
 #include "aminetxduo/compat.h"
 
 #include <exec/execbase.h>
@@ -71,7 +71,10 @@ ULONG                    t0, expect;
                  (long)(hi[p] - lo[p]));
     }
 
-    if (!prof_start(PV_MAX_SAMPLES, PV_RATE))
+    /* The kernels are this program's own code: record its hunks as the
+       profiled program, so the file names them for geiger-report. */
+    prof_target_is_self();
+    if (!prof_start(PV_MAX_SAMPLES, PV_RATE, PROF_ANY_CHANNEL))
     {
         prof_log("FATAL: prof_start: %s", prof_error());
         return(20);
@@ -115,8 +118,8 @@ ULONG                    t0, expect;
     s      = prof_buffer();
 
     prof_log("");
-    prof_log("%ld samples, %ld interrupts, %ld from our timer, %ld dropped",
-             (long)stored, (long)prof_hit_count(), (long)prof_cia_count(),
+    prof_log("%ld samples, %ld interrupts, %ld from our source, %ld dropped",
+             (long)stored, (long)prof_hit_count(), (long)prof_own_count(),
              (long)prof_drop_count());
 
     if (stored == 0UL || nmarks < PV_PHASES + 1UL)
