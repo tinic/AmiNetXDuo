@@ -2258,6 +2258,69 @@ stage_ltoprobe() {
     return "$rc"
 }
 
+# Geiger's two self-tests, the sampler's ground truth, on the CPU it profiles:
+# geigerspin's samples must land in its kernels in proportion (--contain), and
+# geigerchain's frame-pointer stacks must be the call chains it makes
+# (--expect-stack).  Both run under Geiger in the guest; the profiles come
+# back on DH0: and geiger-report, from the submodule, judges them here.  A
+# submodule bump that breaks the sampler on a 68000 or a 68020 fails this.
+emulator_geiger() {
+    local arm="$1" cpuopt="$2" timeout="$3"
+    local P="$BUILD/default/tools/profiler" R="$ROOT/third_party/geiger/host/geiger-report"
+    local nm hd rc=0
+    nm=$(sed -n 's/^CMAKE_NM:FILEPATH=//p' "$BUILD/default/CMakeCache.txt")
+    for f in Geiger geigerspin geigerchain; do
+        [ -f "$P/$f" ] || { fail "geiger/$arm: $f was not built"; return 1; }
+    done
+    # shellcheck disable=SC2086
+    AMINETXDUO_RUN_TAG="ci-geiger-$arm" "$EMU_RUNNER" $cpuopt -t "$timeout" \
+        -a "OUT=DH0:spin.prof DH0:geigerspin RANGES=DH0:spin.ranges" \
+        "$P/Geiger" "$P/geigerspin" > "$BUILD/emu-geiger-$arm-spin.log" 2>&1 || rc=$?
+    hd="$ROOT/build/amiberry-testhd-ci-geiger-$arm"
+    if [ "$rc" -ne 0 ] || [ ! -s "$hd/spin.prof" ]; then
+        tail -25 "$BUILD/emu-geiger-$arm-spin.log"
+        fail "geiger/$arm: geigerspin did not run under Geiger (rc $rc)"
+        return 1
+    fi
+    if python3 "$R" "$hd/spin.prof" --nm "$nm" --exe "$P/geigerspin" \
+           --map "$P/geigerspin.map" --objdir "$P" --allow-unresolved \
+           --contain "$hd/spin.ranges" > "$BUILD/geiger-$arm-spin.txt" 2>&1; then
+        note "PASS  geiger/$arm: samples land in geigerspin's kernels, in proportion"
+    else
+        tail -20 "$BUILD/geiger-$arm-spin.txt"
+        fail "geiger/$arm: geigerspin's samples are not where its kernels are"
+    fi
+    rc=0
+    # shellcheck disable=SC2086
+    AMINETXDUO_RUN_TAG="ci-geiger-$arm" "$EMU_RUNNER" $cpuopt -t "$timeout" \
+        -a "CALLS=8 OUT=DH0:chain.prof DH0:geigerchain" \
+        "$P/Geiger" "$P/geigerchain" > "$BUILD/emu-geiger-$arm-chain.log" 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ] || [ ! -s "$hd/chain.prof" ]; then
+        tail -25 "$BUILD/emu-geiger-$arm-chain.log"
+        fail "geiger/$arm: geigerchain did not run under Geiger (rc $rc)"
+        return 1
+    fi
+    if python3 "$R" "$hd/chain.prof" --nm "$nm" --exe "$P/geigerchain" \
+           --map "$P/geigerchain.map" --objdir "$P" --allow-unresolved \
+           --expect-stack "chain_leaf<chain_mid<chain_outer_a<main" \
+           --expect-stack "chain_leaf<chain_outer_b<main" \
+           > "$BUILD/geiger-$arm-chain.txt" 2>&1; then
+        note "PASS  geiger/$arm: $(grep '^stacks:' "$BUILD/geiger-$arm-chain.txt")"
+    else
+        tail -20 "$BUILD/geiger-$arm-chain.txt"
+        fail "geiger/$arm: geigerchain's stacks are not its call chains"
+    fi
+}
+
+stage_geiger() {
+    hr "Geiger self-tests (tier 2)"
+    [ -n "${AMINETXDUO_KICKSTART:-}" ] || { fail "no AMINETXDUO_KICKSTART"; return 1; }
+    export AMINETXDUO_KICKSTART
+    emulator_geiger 68020 "" 600
+    AMINETXDUO_KICKSTART="${AMINETXDUO_KICKSTART_A600:-$AMINETXDUO_KICKSTART}" \
+        emulator_geiger 68000 "-m A600" 1200
+}
+
 stage_emulator() {
     hr "emulator tests (tier 2)"
 
@@ -2398,6 +2461,8 @@ stage_emulator() {
         tail -30 "$BUILD/netdelay.log"
         fail "a netdev delay does not take the time it asks for"
     fi
+
+    stage_geiger
 }
 
 # ------------------------------------------------------------ release e2e ----
@@ -3750,6 +3815,7 @@ for s in "${WANT[@]}"; do
         analyze)     stage_analyze || srrc=$? ;;
         conformance) stage_conformance || srrc=$? ;;
         emulator)    stage_emulator || srrc=$? ;;
+        geiger)      stage_geiger || srrc=$? ;;
         ltoprobe)    stage_ltoprobe || srrc=$? ;;
         cards)       stage_cards || srrc=$? ;;
         matrix)      stage_matrix || srrc=$? ;;
