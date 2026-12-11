@@ -36,9 +36,12 @@ ULONG probe(void *base, ULONG wait, Call call, void *arg)
 ]=])
 
 # The flags the objects are built with, less LTO: -S has to produce assembly.
+# -g0 last: debug labels (.LVL3:) between the move and the jump would end the
+# [^:]* matches below, and a profiling build with -g failed the configure.
 separate_arguments(_sib_flags UNIX_COMMAND
     "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}")
 list(REMOVE_ITEM _sib_flags -flto)
+list(APPEND _sib_flags -g0)
 
 execute_process(
     COMMAND "${CMAKE_C_COMPILER}" ${_sib_flags} -S
