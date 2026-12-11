@@ -433,7 +433,7 @@ STATUS
 
 It gets a DHCP lease, answers ARP, pings its gateway, resolves DNS, moves
 TCP in both directions and listens for incoming connections.
-bsdsocket.library scores 142 of 142 on the bsdsocktest conformance suite.
+With the host helper, 0.11.1 passed all 142 bsdsocktest cases.
 
 The automated emulator matrix covers Kickstart 2.04, 2.05 and 3.1 on 68000
 and 68020 configurations.  The project's README records the current tested

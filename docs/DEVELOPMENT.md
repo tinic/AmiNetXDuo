@@ -33,8 +33,10 @@ zombie count is monotonic.  VBlank wakes the clock; `ReadEClock()` measures it a
 `.github/workflows/ci.yml` and `emulator.yml` call this script. Bare
 `tools/ci.sh` runs `host host32 clientshims cross stackframes web conformance
 survey` — every non-emulator stage except `analyze`. Stages can be combined.
-The release workflow promotes CI's exact candidate after checking its commit
-and digest; it does not compile.
+Before tagging, run full CI on main, then Emulator with Kickstart on the same commit.
+`tools/check-release-ready.sh` requires the latest Emulator run to pass Kickstart,
+updater recovery and archive tests for that CI artifact ID and digest. Rebuilding
+the candidate requires another run. The nightly uses the separate tier 1 verdict.
 
 | Stage | What it does | Needs |
 |---|---|---|

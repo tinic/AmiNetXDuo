@@ -189,8 +189,8 @@ jobs:
       # to count bytes from and calls every card unproven rather than passing
       # it.  Two variables because the two harnesses were wired separately.
       AMINETXDUO_PEER: ${{ vars.AMINETXDUO_PEER }}
-      AMINETXDUO_DHCPV6_PEER: ${{ vars.AMINETXDUO_DHCPV6_PEER }}
-      AMINETXDUO_DHCPV6_PEER_NIC: ${{ vars.AMINETXDUO_DHCPV6_PEER_NIC }}
+      # Keep DHCP and router advertisements off the shared lab LAN.
+      AMINETXDUO_DHCPV6_PEER: isolated
       AMINETXDUO_CARDSWEEP_PEER: ${{ vars.AMINETXDUO_CARDSWEEP_PEER }}
       # run-tls13.sh is the third.  It used to serve from this machine over
       # SLIRP, and what that measured was the emulator's own TCP: the flight
@@ -900,6 +900,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - run: tools/ci-reap.py
+      - run: tools/ci-lab-env.sh
       - run: tools/fetch-toolchain.sh
       # This job makes disposable test-key builds. Never reuse build/dist
       # from this job for archive verification or publishing.

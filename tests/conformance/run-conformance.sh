@@ -65,7 +65,7 @@ fi
 # on the peer and only stop the process from this particular invocation.
 if [ -n "$PEER" ]; then
     nic=${AMINETXDUO_AMIBERRY_BACKEND:?set the lab bridge interface}
-    peer_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" "$@"; }
+    peer_ssh() { ssh -4 -o BatchMode=yes -o ConnectTimeout=10 "$PEER" "$@"; }
     addr=$(peer_ssh 'printf "%s\\n" "$SSH_CONNECTION"' | awk 'NR==1 {print $3}')
     [[ $addr =~ ^[0-9]+(\.[0-9]+){3}$ ]] &&
         ip -4 route get "$addr" | grep -Fq "dev $nic " ||

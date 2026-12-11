@@ -11,7 +11,7 @@ are history.
   (https://github.com/tinic/geiger). The archive has `Developer/Geiger/`
   in place of `Developer/Profile/`: `Profile` is now `Geiger`, and
   `profspin` is now `geigerspin`. The new `geigerchain` self-test checks
-  call stacks, and `Geiger.guide` is the manual. Geiger can record call
+  call stacks. The drawer includes the manual and license. Geiger can record call
   stacks (`CALLS=`, `CALLSCAN=`), attach to a running program (`ATTACH=`)
   or sample the whole machine (`SYSTEM`, `SECONDS=`). Its profile file has
   a new version: read it with Geiger's `geiger-report`. The old

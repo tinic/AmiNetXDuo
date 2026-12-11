@@ -768,6 +768,7 @@ if [ -x "$GEIGER_BUILD/Geiger" ]; then
     chmod 755 "$TREE/Developer/Geiger"/Geiger "$TREE/Developer/Geiger"/geigerspin \
               "$TREE/Developer/Geiger"/geigerchain
     cp "$ROOT/tools/profiler/ReadMe"      "$TREE/Developer/Geiger/ReadMe"
+    cp "$GEIGER_SRC/LICENSE"              "$TREE/Developer/Geiger/LICENSE"
     cp "$GEIGER_SRC/doc/Geiger.guide"     "$TREE/Developer/Geiger/Geiger.guide"
     cp "$INSTALL/Drawer.info"   "$TREE/Developer/Geiger.info"
     cp "$INSTALL/Document.info" "$TREE/Developer/Geiger/ReadMe.info"

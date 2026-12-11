@@ -11,7 +11,7 @@ drives existing SANA-II network cards, and ships three SANA-II drivers.
 > It gets a DHCP lease, configures itself by SLAAC, answers ARP and neighbour
 > discovery, and pings its gateway. It resolves DNS, moves TCP in both
 > directions, does HTTPS, and accepts incoming connections from other
-> machines. It scores **142 of 142** on the independent
+> machines. Version 0.11.1 scored **142 of 142** with the host helper on the independent
 > [`bsdsocktest`](https://github.com/tbdye/bsdsocktest) conformance suite.
 > `ssh` and `scp` run on it, and so do NFS mounts and ixemul programs.
 
@@ -169,6 +169,12 @@ unpack it, and run `Install-AmiNetXDuo`. It asks:
 | Start `httpd` at boot, exposing mounted volumes with a browser file manager and Shell; the port at Expert | no, 80 |
 | Set the clock at boot, and from which server (Expert) | yes, `pool.ntp.org` |
 
+With automatic checks enabled, `UpdateAmiNetXDuo` checks once a day after
+the network starts. It sends the installed version and stack profile to
+`aminetxduo.tinic.info`. Use **NetPrefs → Updates** to turn checks off,
+select the release channel or check now. The [manual](docs/user/AmiNetXDuo.guide)
+describes signature checks, trial boots and automatic rollback.
+
 The configuration follows the layout of Roadshow: `DEVS:NetInterfaces/<name>`
 defines an interface, `DEVS:Internet/routes`, `DEVS:Internet/name_resolution`
 and the `/etc`-style netdb files hold the rest. **A definition does not start
@@ -288,7 +294,8 @@ anything that runs Bonjour or Avahi appear without being configured anywhere.
 ## HTTPS and SSH
 
 `fetch` handles `https://` URLs. Certificates are checked against Mozilla's
-root set. The cryptography is in `tls.library`, a separate library with its own
+root set. If the clock is unset, certificate validity dates go unchecked.
+Set the clock before connecting. The cryptography is in `tls.library`, a separate library with its own
 SDK that also runs on Roadshow, AmiTCP and Miami, and that handles the server
 side of a handshake and ALPN as well.
 

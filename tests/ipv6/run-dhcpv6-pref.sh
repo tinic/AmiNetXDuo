@@ -45,6 +45,8 @@ while getopts "B:b:m:N:P:t:w:M:" opt; do
         *) sed -n '2,15p' "$0" >&2; exit 2 ;;
     esac
 done
+# shellcheck source=tools/dhcpv6-lab.sh
+. "$ROOT/tools/dhcpv6-lab.sh"
 case "$BUILD" in /*) ;; *) BUILD="$ROOT/$BUILD" ;; esac
 
 fail_setup() { echo "result=badinvocation reason=$1"; exit 2; }
@@ -100,29 +102,32 @@ esac
 echo "card=$CARD driver=$DRIVER guest_mac=$GUEST_MAC backend=$BACKEND peer=$PEER"
 echo "high_address=$HIGH_ADDR low_address=$LOW_ADDR"
 
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" true 2>/dev/null ||
-    fail_link "peer_unreachable"
+if [ "$PEER" = isolated ]; then
+    ip -6 addr show dev "$PEER_NIC" scope global
+else
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" true 2>/dev/null ||
+        fail_link "peer_unreachable"
 
-# THE SEGMENT HAS TO HAVE IPv6 ON IT BEFORE ANY OF THIS MEANS ANYTHING.  The
-# lab's upstream flaps, and an outage that started before the run reads as a
-# client that chose wrongly.  Asserted, not noted.
-PEER_GLOBAL=$(ssh -o BatchMode=yes "$PEER" \
-    "ip -6 -o addr show dev ${PEER_NIC} scope global 2>/dev/null" |
-    sed -n 's|.*inet6 \([0-9A-Fa-f:]*\)/.*|\1|p' | head -1)
-echo "peer_global_ipv6=${PEER_GLOBAL:-none}"
-[ -n "$PEER_GLOBAL" ] || fail_link "segment_has_no_global_ipv6"
+    # THE SEGMENT HAS TO HAVE IPv6 ON IT BEFORE ANY OF THIS MEANS ANYTHING.  The
+    # lab's upstream flaps, and an outage that started before the run reads as a
+    # client that chose wrongly.  Asserted, not noted.
+    PEER_GLOBAL=$(ssh -o BatchMode=yes "$PEER" \
+        "ip -6 -o addr show dev ${PEER_NIC} scope global 2>/dev/null" |
+        sed -n 's|.*inet6 \([0-9A-Fa-f:]*\)/.*|\1|p' | head -1)
+    echo "peer_global_ipv6=${PEER_GLOBAL:-none}"
+    [ -n "$PEER_GLOBAL" ] || fail_link "segment_has_no_global_ipv6"
 
-# cap_net_raw, and no root: see the header of dhcpv6-prefserver.py.
-PYCAP='$HOME/python3-cap'
-# shellcheck disable=SC2016
-ssh -o BatchMode=yes "$PEER" 'test -x "$HOME/python3-cap"' 2>/dev/null ||
-    fail_link "peer_has_no_python3_cap"
+    # cap_net_raw, and no root: see the header of dhcpv6-prefserver.py.
+    PYCAP='$HOME/python3-cap'
+    # shellcheck disable=SC2016
+    ssh -o BatchMode=yes "$PEER" 'test -x "$HOME/python3-cap"' 2>/dev/null ||
+        fail_link "peer_has_no_python3_cap"
 
-RDIR="/tmp/anxd-dhcpv6-pref"
-ssh -o BatchMode=yes "$PEER" "mkdir -p $RDIR" > /dev/null
-scp -q -o BatchMode=yes "$ROOT/tests/ipv6/dhcpv6-prefserver.py" \
-    "${PEER}:$RDIR/dhcpv6-prefserver.py" || fail_link "peer_copy_failed"
-
+    RDIR="/tmp/anxd-dhcpv6-pref"
+    ssh -o BatchMode=yes "$PEER" "mkdir -p $RDIR" > /dev/null
+    scp -q -o BatchMode=yes "$ROOT/tests/ipv6/dhcpv6-prefserver.py" \
+        "${PEER}:$RDIR/dhcpv6-prefserver.py" || fail_link "peer_copy_failed"
+fi
 TAG="dhcpv6pref"
 SRVLOG="$ROOT/build/$TAG-server.log"
 CAP="$ROOT/build/$TAG-wire.txt"
@@ -130,17 +135,23 @@ SERIAL="$ROOT/build/amiberry-serial-$TAG.log"
 OUT="$ROOT/build/$TAG.out"
 rm -f "$SRVLOG" "$CAP" "$CAP.err" "$SERIAL" "$OUT"
 
-# shellcheck disable=SC2029
-ssh -o BatchMode=yes -o ServerAliveInterval=15 "$PEER" \
-    "$PYCAP $RDIR/dhcpv6-prefserver.py --iface $PEER_NIC --order alternate \
-        --high-address $HIGH_ADDR --low-address $LOW_ADDR \
-        --client-mac $GUEST_MAC --seconds $((TIMEOUT + 30))" \
-    > "$SRVLOG" 2>&1 &
+if [ "$PEER" = isolated ]; then
+    python3 "$ROOT/tests/ipv6/dhcpv6-prefserver.py" --iface "$PEER_NIC" --order alternate \
+        --high-address "$HIGH_ADDR" --low-address "$LOW_ADDR" \
+        --client-mac "$GUEST_MAC" --seconds "$((TIMEOUT + 30))" > "$SRVLOG" 2>&1 &
+else
+    # shellcheck disable=SC2029
+    ssh -o BatchMode=yes -o ServerAliveInterval=15 "$PEER" \
+        "$PYCAP $RDIR/dhcpv6-prefserver.py --iface $PEER_NIC --order alternate \
+            --high-address $HIGH_ADDR --low-address $LOW_ADDR \
+            --client-mac $GUEST_MAC --seconds $((TIMEOUT + 30))" \
+        > "$SRVLOG" 2>&1 &
+fi
 SRV_PID=$!
 
 cleanup() {
     kill "$SRV_PID" 2>/dev/null || true
-    ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" \
+    [ "$PEER" = isolated ] || ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" \
         "pkill -f dhcpv6-prefserver.py" > /dev/null 2>&1 || true
     [ -z "${CAP_PID:-}" ] || kill "$CAP_PID" 2>/dev/null || true
 }
@@ -163,7 +174,7 @@ fi
 sed -n 's/^\(high_duid\|low_duid\|high_linklocal\|low_linklocal\|allmulti\)=/&/p' \
     "$SRVLOG" | head -8
 
-tcpdump -i "$BACKEND" -n -s0 -l \
+"${capture[@]}" -i "$BACKEND" -n -s0 -l \
         "udp port 546 or udp port 547" > "$CAP" 2>"$CAP.err" &
 CAP_PID=$!
 
@@ -232,7 +243,7 @@ wait "$CAP_PID" 2>/dev/null || true
 CAP_PID=
 
 kill "$SRV_PID" 2>/dev/null || true
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" \
+[ "$PEER" = isolated ] || ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" \
     "pkill -f dhcpv6-prefserver.py" > /dev/null 2>&1 || true
 
 echo "run_rc=$run_rc capture=$CAP serial=$SERIAL out=$OUT"
@@ -311,6 +322,7 @@ printf '%s\n' "$reply_sources" | tr ',' '\n' | grep -qx "${HIGH_LL:-none}" ||
     note "guest_high_reports: $HIGH_ADDR was reported $high_reports times, \
 one per arm is what is expected"
 
+[ "$run_rc" = 0 ] || note "emulator exited with status $run_rc"
 if [ "$fail" -ne 0 ]; then
     echo "result=fail"
     exit 1

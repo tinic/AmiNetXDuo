@@ -3391,19 +3391,17 @@ stage_bridged() {
                     -P "$AMINETXDUO_DHCPV6_PEER" -a auto || rc=$?
             fi
             case "$rc" in
-                0) note "PASS  dhcpv6 $arm: addressed, reachable, renewed" \
-                        "and released, with no IPv4 anywhere on the machine" ;;
+                0) note "PASS  dhcpv6 $arm: IPv6-only addressing, ping and release" ;;
                 2) fail "dhcpv6 $arm: an ingredient is missing -- most" \
                         "likely anxd-dhcpv6-server.sh in the peer's home" \
                         "directory" ; bad=1 ;;
                 3) fail "dhcpv6 $arm: the guest never ran" ; bad=1 ;;
-                4) skip "dhcpv6 $arm: the link or the peer is not what this" \
-                        "needs -- read the reason= above.  The common one is" \
-                        "another_dhcpv6_server_answered_first: this link has" \
-                        "a second DHCPv6 server on it, the site router, and" \
-                        "which of the two the guest takes is a race no" \
-                        "server here can settle.  It is not a product" \
-                        "failure and must not be turned into one" ;;
+                4) if [ "$AMINETXDUO_DHCPV6_PEER" = isolated ]; then
+                       fail "dhcpv6 $arm: isolated link failed, see reason above"
+                       bad=1
+                   else
+                       skip "dhcpv6 $arm: external link unsuitable, see reason above"
+                   fi ;;
                 *) fail "dhcpv6 $arm: read the FAIL lines above" ; bad=1 ;;
             esac
         done
@@ -3426,14 +3424,16 @@ stage_bridged() {
             -B "${AMINETXDUO_AMIBERRY_BACKEND:-ens18}" \
             -P "$AMINETXDUO_DHCPV6_PEER" || rc=$?
         case "$rc" in
-            0) note "PASS  the preference-200 server was chosen in both" \
-                    "Advertise orders, on a link that also carries the site" \
-                    "router's own DHCPv6 server" ;;
+            0) note "PASS  preference-200 server chosen in both Advertise orders" ;;
             2) fail "dhcpv6pref: an ingredient is missing -- most likely" \
                     "python3-cap in the peer's home directory, with" \
                     "CAP_NET_RAW set on it" ; bad=1 ;;
-            4) skip "dhcpv6pref: the link or the peer is not what this" \
-                    "needs -- read the reason= above" ;;
+            4) if [ "$AMINETXDUO_DHCPV6_PEER" = isolated ]; then
+                   fail "dhcpv6pref: isolated link failed, see reason above"
+                   bad=1
+               else
+                   skip "dhcpv6pref: external link unsuitable, see reason above"
+               fi ;;
             *) fail "dhcpv6pref: read the FAIL lines above" ; bad=1 ;;
         esac
     fi

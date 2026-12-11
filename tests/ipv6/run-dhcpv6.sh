@@ -42,6 +42,8 @@ while getopts "B:b:m:N:P:t:w:M:l:a:R" opt; do
         *) sed -n '3,8p' "$0" >&2; exit 2 ;;
     esac
 done
+# shellcheck source=tools/dhcpv6-lab.sh
+. "$ROOT/tools/dhcpv6-lab.sh"
 case "$BUILD" in /*) ;; *) BUILD="$ROOT/$BUILD" ;; esac
 
 fail_setup() { echo "result=badinvocation reason=$1"; exit 2; }
@@ -104,30 +106,43 @@ esac
 
 echo "arm=$ARM card=$CARD driver=$DRIVER guest_mac=$GUEST_MAC backend=$BACKEND peer=$PEER lease=$LEASE"
 
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" true 2>/dev/null ||
-    fail_link "peer_unreachable"
+if [ "$PEER" = isolated ]; then
+    PEER_MAC=$(cat "/sys/class/net/$PEER_NIC/address")
+    SRVLOG="$ROOT/build/dhcpv6-server.log"
+    lease_file="$ROOT/build/dhcpv6-$ARM.leases"
+    : > "$lease_file"
+    /usr/sbin/dnsmasq --no-daemon --user=root --conf-file=/dev/null --port=0 \
+        --bind-interfaces --interface="$PEER_NIC" --except-interface=lo \
+        --enable-ra --log-dhcp --dhcp-leasefile="$lease_file" \
+        --dhcp-range="fd00:aa5:1::100,fd00:aa5:1::1ff,64,$LEASE" \
+        --dhcp-option=option6:dns-server,[fd00:aa5:1::53] \
+        --dhcp-option=option6:domain-search,anxd6.test > "$SRVLOG" 2>&1 &
+else
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" true 2>/dev/null ||
+        fail_link "peer_unreachable"
 
-PEER_SERVER='$HOME/anxd-dhcpv6-server.sh'
+    PEER_SERVER='$HOME/anxd-dhcpv6-server.sh'
 
-# shellcheck disable=SC2016
-ssh -o BatchMode=yes "$PEER" 'test -x "$HOME/anxd-dhcpv6-server.sh"' 2>/dev/null ||
-    fail_link "peer_has_no_server"
+    # shellcheck disable=SC2016
+    ssh -o BatchMode=yes "$PEER" 'test -x "$HOME/anxd-dhcpv6-server.sh"' 2>/dev/null ||
+        fail_link "peer_has_no_server"
 
-PEER_MAC=$(ssh -o BatchMode=yes "$PEER" \
-    "cat /sys/class/net/${PEER_NIC}/address" 2>/dev/null | tr -d '\r' |
-    tr 'A-Z' 'a-z')
-[ -n "$PEER_MAC" ] || fail_link "peer_mac_unreadable"
+    PEER_MAC=$(ssh -o BatchMode=yes "$PEER" \
+        "cat /sys/class/net/${PEER_NIC}/address" 2>/dev/null | tr -d '\r' |
+        tr 'A-Z' 'a-z')
+    [ -n "$PEER_MAC" ] || fail_link "peer_mac_unreadable"
 
-SRVLOG="$ROOT/build/dhcpv6-server.log"
-rm -f "$SRVLOG"
+    SRVLOG="$ROOT/build/dhcpv6-server.log"
+    rm -f "$SRVLOG"
 
-ssh -o BatchMode=yes -o ServerAliveInterval=15 "$PEER" \
-    "$PEER_SERVER --lease $LEASE" > "$SRVLOG" 2>&1 &
+    ssh -o BatchMode=yes -o ServerAliveInterval=15 "$PEER" \
+        "$PEER_SERVER --lease $LEASE" > "$SRVLOG" 2>&1 &
+fi
 SRV_PID=$!
 
 cleanup() {
     kill "$SRV_PID" 2>/dev/null || true
-    ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" \
+    [ "$PEER" = isolated ] || ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" \
         'pkill -x dnsmasq-cap' > /dev/null 2>&1 || true
     [ -z "${CAP_PID:-}" ] || kill "$CAP_PID" 2>/dev/null || true
 }
@@ -161,7 +176,7 @@ SERIAL="$ROOT/build/amiberry-serial-$TAG.log"
 OUT="$ROOT/build/$TAG.out"
 rm -f "$CAP" "$CAP.err" "$SERIAL" "$OUT"
 
-tcpdump -i "$BACKEND" -n -s0 -l \
+"${capture[@]}" -i "$BACKEND" -n -s0 -l \
         "udp port 546 or udp port 547" > "$CAP" 2>"$CAP.err" &
 CAP_PID=$!
 
@@ -277,10 +292,14 @@ peer_linklocal() {
         "$u" "${m:2:2}" "${m:4:2}" "${m:6:2}" "${m:8:2}" "${m:10:2}"
 }
 
-PEER_LL=$(ssh -o BatchMode=yes "$PEER" \
-    "ip -6 -o addr show dev ${PEER_NIC} scope link" 2>/dev/null |
-    sed -n 's/.*inet6 \([0-9A-Fa-f:]*\)\/.*/\1/p' | head -1 |
-    tr 'A-Z' 'a-z')
+if [ "$PEER" = isolated ]; then
+    PEER_LL=$(ip -6 -o addr show dev "$PEER_NIC" scope link | awk -F'[ /]+' '{print $4; exit}')
+else
+    PEER_LL=$(ssh -o BatchMode=yes "$PEER" \
+        "ip -6 -o addr show dev ${PEER_NIC} scope link" 2>/dev/null |
+        sed -n 's/.*inet6 \([0-9A-Fa-f:]*\)\/.*/\1/p' | head -1 |
+        tr 'A-Z' 'a-z')
+fi
 [ -n "$PEER_LL" ] || PEER_LL=$(peer_linklocal "$PEER_MAC")
 
 from_port_547() {
@@ -387,6 +406,7 @@ if [ "$RENEW" = yes ]; then
     [ "$addr_stable" = yes ] || note "addr_stable: the address moved across the renewal"
 fi
 
+[ "$run_rc" = 0 ] || note "emulator exited with status $run_rc"
 if [ "$fail" -ne 0 ]; then
     echo "result=fail"
     exit 1

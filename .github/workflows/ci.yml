@@ -81,7 +81,7 @@ jobs:
         env:
           OPTION_PLAN: ${{ steps.options.outputs.options }}
         run: |
-          subset=; [ "$OPTION_PLAN" != pr ] || subset=pr
+          subset=; [ "$OPTION_PLAN" != pr ] || subset="pr"
           # shellcheck disable=SC2086
           matrix=$(tools/ci.sh --list-cross $subset | jq -Rsc 'split("\n") | map(select(length > 0))')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -349,6 +349,12 @@ jobs:
             tools/ci-plan.sh \
             tools/ci-matrix-reuse.sh \
             tools/ci-policy-selftest.sh \
+            tools/check-emulator-success.sh \
+            tools/check-emulator-success-selftest.sh \
+            tools/dhcpv6-lab.sh \
+            tests/tools/apidrill-verdict-selftest.sh \
+            tests/ipv6/run-dhcpv6.sh \
+            tests/ipv6/run-dhcpv6-pref.sh \
             tools/check-ci-success.sh \
             tools/check-ci-success-selftest.sh \
             tools/check-submodule-delta.sh \

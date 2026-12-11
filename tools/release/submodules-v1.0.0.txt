@@ -1,0 +1,5 @@
+# From v1.0.0-rc7. Reviewed the build, packaging, linkage and profile reader.
+# Cross-built Geiger and both examples with 16.2-rc25 and ran check-host.sh.
+# The new profile format requires Geiger's reader. Guest checks run separately.
+third_party/geiger 0000000000000000000000000000000000000000..1d66759aa9b2f09d3bd9974c4735501822ef43f4
++1d66759aa9b2f09d3bd9974c4735501822ef43f4 reviewer=codex Developer tool and performance tests only. No change to the socket ABI or installed library dependencies.

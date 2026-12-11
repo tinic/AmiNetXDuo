@@ -74,8 +74,7 @@ export AMINETXDUO_UPDATE_RUN="$RUN"
 # ------------------------------------------------------------ releases --
 if [ -z "$REL" ]; then
     REL="$ROOT/build/updscn/releases"
-    "$ROOT/tests/updater/make-releases.sh" ${OLD_DIST:+-O "$OLD_DIST"} -o "$REL" |
-        grep -E '^(releases|old_version|new_version)=' || true
+    "$ROOT/tests/updater/make-releases.sh" ${OLD_DIST:+-O "$OLD_DIST"} -o "$REL"
 fi
 [ -f "$REL/releases.env" ] || refuse "no_releases:$REL"
 # shellcheck source=/dev/null

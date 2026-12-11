@@ -1,5 +1,10 @@
 # Host-side remote control for `httpd`
 
+**Use only on an isolated, trusted network.** HTTP sends data in plain text.
+Anyone who can reach the port can use the features you enable, including
+running commands with `-T`. Restrict the share to an explicit drawer when
+you only need to transfer files.
+
 ## Start here: `GET /api`
 
 `curl http://<amiga>/api` lists every endpoint this `httpd` serves, one block
@@ -9,7 +14,7 @@ example. `GET /api.json` is the same list as JSON. Every answer from `httpd`
 carries `Link: </api>; rel="service-desc"`, so a client that knows only the
 address finds the list from any answer.
 
-Use `tools/amiga` (Python 3, standard library only) instead of ssh:
+Use `tools/amiga` (Python 3, standard library only) on that network:
 
 - `amiga run -- <command>` prints the output while the command runs and
   exits with the command's RC, as `ssh host cmd` does.

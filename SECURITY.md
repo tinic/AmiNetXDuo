@@ -18,7 +18,7 @@ capture the serial port with a null modem or Sashimi.
 
 ## Supported versions
 
-The latest release. This is a 0.x project and fixes go forward, not backward.
+Fixes go into the latest release. Earlier versions receive no backports.
 
 ## What a bug here costs
 

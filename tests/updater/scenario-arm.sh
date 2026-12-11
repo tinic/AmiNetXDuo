@@ -937,7 +937,8 @@ upd_day_back() {
 # S40: a cut at every cut point of each phase, a recovery boot after each,
 # and all-old or all-new after every one.
 upd_cut_each() { # t0
-    local t0="$1" phase n done_txt boots=0 cuts=0 bad=0 tool="" reason result
+    local expected
+    local t0="$1" phase n done_txt boots=0 cuts=0 completed=0 bad=0 tool="" reason result
     for phase in prepare swap; do
         n=1
         while [ "$n" -le "$UPD_CUT_MAX" ]; do
@@ -957,7 +958,21 @@ upd_cut_each() { # t0
             tool=$(sed -n 's/^tool=//p' "$HD/scn/tool.txt" 2>/dev/null | head -1)
             done_txt=$(tr -d '\n' 2>/dev/null < "$HD/.done")
             [ "$tool" = present ] || break
-            case "$done_txt" in cut*) ;; *) break ;; esac
+            case "$done_txt" in
+                "cut $n") ;;
+                0)
+                    # A complete install after the last sampled interruption.
+                    expected=$(awk -v key="steps.$phase=" '{
+                        for (i=1; i<=NF; ++i) if (index($i,key)==1)
+                            print substr($i,length(key)+1)
+                    }' "$HD/scn/out.txt" 2>/dev/null)
+                    if [ "$n" -gt 1 ] && [ "$expected" = "$((n - 1))" ] &&
+                       grep -qx 'cmd=1 rc=0' "$HD/scn/rc.txt"; then
+                        completed=$((completed + 1))
+                    fi
+                    break ;;
+                *) bad=$((bad + 1)); break ;;
+            esac
             cuts=$((cuts + 1))
             S_STOP=""
             UPD_TOKEN="$UPD_RUN-$S_ID-$phase$n-r"
@@ -966,6 +981,7 @@ upd_cut_each() { # t0
             startup_with "$(upd_tail 2 1)"
             boot "upd-$S_ID-$phase$n-r" "$BOOT_TIMEOUT" net
             boots=$((boots + 1))
+            [ "$(cat "$HD/.done" 2>/dev/null)" = 0 ] || bad=$((bad + 1))
             UPD_CHECK_FAIL=""
             local _files="$S_FILES"
             S_FILES="atomic,nostaging"
@@ -981,11 +997,11 @@ upd_cut_each() { # t0
     if [ "$tool" != present ]; then
         reason=tool_missing
         [ "$S_STATUS" = expected-fail ] && result=XFAIL || result=FAIL
-    elif [ "$cuts" -gt 0 ] && [ "$bad" = 0 ]; then
+    elif [ "$completed" = 2 ] && [ "$bad" = 0 ]; then
         reason=ok
         [ "$S_STATUS" = expected-fail ] && result=XPASS || result=PASS
     else
-        reason="cuts=$cuts mixed=$bad"
+        reason="cuts=$cuts phases=$completed failures=$bad"
         [ "$S_STATUS" = expected-fail ] && result=XFAIL || result=FAIL
     fi
     upd_check tool "$([ "$tool" = present ] && echo yes || echo no)" "tool=${tool:-unknown}"

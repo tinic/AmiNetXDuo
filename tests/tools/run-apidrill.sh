@@ -185,7 +185,9 @@ MINCHECKS=2000
 if [ "$NEGATIVE" = 1 ]; then
     MINCHECKS=1
 elif [ "${AMINETXDUO_APIDRILL_ONLY:-}" = shutdown ]; then
-    MINCHECKS=50
+    # Nine checks per row for three controls and two shutdown variants,
+    # plus the vector table invariant.
+    MINCHECKS=$((9 * 5 + 1))
 fi
 verdict_guest apidrill "$MINCHECKS" "$RUN_RC" "$REPORT"
 VRC=$?
