@@ -675,6 +675,12 @@ endif()
 # since it reads the linker map and the object files.  ssh comes from
 # clients/dropbear/build.sh, outside this tree, and strips there (-k keeps).
 option(AMINETXDUO_KEEP_SYMBOLS "Keep the symbol table in the built binaries" OFF)
+# An LTO link writes one object per partition (bsdsocket.library.ltrans0.ltrans.o
+# and on), and those, not the source objects, hold the code the map places and
+# the static functions' names.  The pcrel check below deletes them after its
+# pass.  -DAMINETXDUO_KEEP_LTO_TEMPS=ON keeps them, so geiger-report names every
+# function of an LTO build from its map; the binaries do not change.
+option(AMINETXDUO_KEEP_LTO_TEMPS "Keep the LTO partition objects for the profiler" OFF)
 
 option(AMINETXDUO_TCPDEVICE "Build the TCP: AmigaDOS handler" ON)
 if(AMINETXDUO_TCPDEVICE)
@@ -1956,7 +1962,7 @@ endif()
 find_program(AMINETXDUO_PYTHON3 NAMES python3 REQUIRED)
 # A build that asked for -save-temps itself (tools/check-stack-frames.sh reads
 # the ltrans .s and .su files) keeps them; otherwise they go after a pass.
-if(CMAKE_C_FLAGS MATCHES "-save-temps")
+if(CMAKE_C_FLAGS MATCHES "-save-temps" OR AMINETXDUO_KEEP_LTO_TEMPS)
     set(_pcrel_keep_temps ON)
 else()
     set(_pcrel_keep_temps OFF)
