@@ -35,9 +35,11 @@ verify() {
     if [ "$rc" != "$2" ]; then cat out; exit 1; fi
 }
 verify 's/task=0/task=0/' 0
+grep -qx CONFIGURE6=OFF build/apidrill-stage/devs/NetInterfaces/eth0
 verify '/!close/d' 1
 verify '/shutdown v1/d' 1
+verify '/shutdown v0/s/total=0/total=8/' 1
 verify '/shutdown v0/s/task=0/task=1/' 1
 verify 's/46 checks/45 checks/' 1
 verify 's/0 failures/1 failures/' 1
-echo 'apidrill-verdict-selftest: 6 cases, 0 wrong'
+echo 'apidrill-verdict-selftest: 7 cases, 0 wrong'

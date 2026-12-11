@@ -277,10 +277,8 @@ static ULONG list_len_disabled(struct List *l)
     struct Node *n;
     ULONG        total = 0;
 
-    Disable();
     for (n = l->lh_Head; n->ln_Succ != NULL; n = n->ln_Succ)
         total++;
-    Enable();
 
     return total;
 }
@@ -301,8 +299,13 @@ static ULONG list_len(struct List *l)
 
 static ULONG count_tasks(VOID)
 {
-    return list_len_disabled(&SysBase->TaskReady)
-         + list_len_disabled(&SysBase->TaskWait);
+    ULONG total;
+    /* Signal() may move a task between lists. Sample both atomically. */
+    Disable();
+    total = list_len_disabled(&SysBase->TaskReady)
+          + list_len_disabled(&SysBase->TaskWait);
+    Enable();
+    return total;
 }
 
 static LONG p_query(struct Library *base, ULONG what, APTR buffer, ULONG size)

@@ -88,6 +88,11 @@ ADDRESS=10.0.2.15
 NETMASK=255.255.255.0
 GATEWAY=10.0.2.2
 IFEOF
+# The focused drill uses only AF_INET. AUTO starts the DHCPv6 worker
+# asynchronously during the sample, adding one task and 144 bytes.
+if [ "${AMINETXDUO_APIDRILL_ONLY:-}" = shutdown ]; then
+    echo CONFIGURE6=OFF >> "$STAGE/devs/NetInterfaces/eth0"
+fi
 
 . "$ROOT/tools/sana2-stage.sh"
 if [ -z "${AMINETXDUO_SANA2_DRIVER:-}" ] && [ "$BOARD" != a2065 ]; then
@@ -211,7 +216,7 @@ else
     if [ "$NEGATIVE" != 1 ] && [ "${AMINETXDUO_APIDRILL_ONLY:-}" = shutdown ]; then
         grep -E '^(immediate |V .* (!close|shutdown) )' "$REPORT" || true
         for row in '!close v0' 'shutdown v0' 'shutdown v1'; do
-            grep -Eq "^V -?[0-9]+ $row it=[1-9][0-9]* .* task=0 " "$REPORT" ||
+            grep -Eq "^V -?[0-9]+ $row it=[1-9][0-9]* .* total=(0|-[1-9][0-9]*) .*task=0 " "$REPORT" ||
                 fail "missing or unbalanced $row"
         done
         [ "$C_DONE" = 1 ] || fail "expected only shutdown"
