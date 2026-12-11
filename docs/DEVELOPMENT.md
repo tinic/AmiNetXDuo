@@ -127,15 +127,14 @@ plain `vX.Y.Z`.
 
 ## CPU profiling
 
-The CPU profiler is [Geiger](https://github.com/tinic/geiger), submodule
-`third_party/geiger`; `tools/profiler/` builds `Geiger`, `geigerspin` and `geigerchain` for
-`Developer/Geiger/`, and `-DAMINETXDUO_PROFILER=ON` builds `tests/perf/prof/` on its sampler.
-Geiger's `README.md` and `doc/internals.md` hold the usage, `host/geiger-report` and the A1200
-validation settings. Change Geiger in its own repository. What its documents do not decide:
+The CPU profiler is [Geiger](https://github.com/tinic/geiger), submodule `third_party/geiger`; `tools/profiler/` builds `Geiger`, `geigerspin` and `geigerchain` for
+`Developer/Geiger/`, and `-DAMINETXDUO_PROFILER=ON` builds `tests/perf/prof/` on its sampler. Geiger's `README.md` and `doc/internals.md` hold the usage,
+`host/geiger-report` and the A1200 validation settings. Change Geiger in its own repository. What its documents do not decide:
 
 | Rule | Why |
 |---|---|
 | `AMINETXDUO_AMIBERRY_EXTRA=cachesize=0`, and the emulator log must say `JIT=0`; Geiger's self-test first (`geigerspin` with `geiger-report --contain`, `geigerchain CALLS=8` with `--expect-stack`), both passing; an identical unprofiled run beside every profiled one | a JIT run samples the translator; the sampler's own kernels are the only ground truth on that machine; the throughput control |
-| `-DAMINETXDUO_LTO=OFF` when the report needs complete names inside `bsdsocket.library` | an LTO build samples fine, but its `ltrans` objects are gone when the report is made |
+| `-DAMINETXDUO_KEEP_LTO_TEMPS=ON` when the report needs every name inside an LTO binary; give `geiger-report` that binary's map and `--objdir` its build directory | the map places code from the `ltrans` partition objects, not the source objects, and the build deletes them unless told to keep them; the binaries are byte-identical either way. Source lines need `CFLAGS=-g` and `-DAMINETXDUO_LTO=OFF`, a different binary: the partition objects carry no line table |
+| to profile a new library build on a machine running another: `NetShutdown`, `Avail FLUSH` until `bsdsocket.library` has left memory, the new `Libs` and `AddNetInterface` in a RAM: drawer, `Assign LIBS:` and `AmiNetXDuo:` to it first with the installed drawers `ADD`ed behind, then `AddNetInterface` run FROM that RAM: drawer | `tool_open_library()` opens `PROGDIR:/Libs` first and OpenLibrary() returns any copy already in memory: an `AddNetInterface` run from disk, or a library still loaded, brings the installed stack back up and the profile describes the wrong build; nothing on disk changes |
 | one emulator measurement per host at a time; size `SAMPLES` for the transfer plus command start-up and teardown | build and symbolisation can overlap it, throughput and profiles cannot; a buffer sized for the transfer alone fills before `Geiger` regains control and the tail reads as sampler loss |
 | a real machine: an unprofiled receive control, then the same as `Geiger ... C:iperf -s`, from the same Linux iperf 2 client; keep the raw `.prof` with the machine, accelerator, Fast RAM, SANA-II device and version, library build and peer command | an emulator profile describes that emulated machine and nothing else |

@@ -26,6 +26,7 @@ CI="tools/ci.sh"
 ALLOW="
 submodules:preamble, called unconditionally by ci.sh itself
 toolchain:preamble, called by ci.sh when AMIGA_TOOLCHAIN_ROOT is unset
+geiger:called by stage_emulator on every emulator run; the name runs the Geiger self-tests alone
 "
 
 stages=$(grep -oE '^stage_[a-z0-9_]+' "$CI" | sed 's/^stage_//' | sort -u)

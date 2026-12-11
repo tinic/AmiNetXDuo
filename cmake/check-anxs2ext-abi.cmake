@@ -51,6 +51,7 @@ UBYTE probe_tx_flags(AnxdS2TxFlags f, APTR io)
 separate_arguments(_s2x_flags UNIX_COMMAND
     "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}")
 list(REMOVE_ITEM _s2x_flags -flto)
+list(APPEND _s2x_flags -g0)  # debug labels would break the matches; see check-regparm-sibcall
 
 execute_process(
     COMMAND "${CMAKE_C_COMPILER}" ${_s2x_flags}
