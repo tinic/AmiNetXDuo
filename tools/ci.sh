@@ -165,11 +165,13 @@ CROSS_CONFIGS=(
     # AMINETXDUO_STACKPROBE rides here because it is exactly that shape: it
     # paints a command's stack at entry and reports the high-water mark at
     # exit, and a shipping command carries neither the code nor the calls.
+    # AMINETXDUO_KEEP_LTO_TEMPS too: it keeps the LTO partition objects for
+    # geiger-report and changes no byte of any binary.
     # The serial log is NOT among them and is in no shipping build: it is OFF
     # by default (CMakeLists.txt) and has the `log' arm below to itself, which
     # is why AMI_ERROR/WARN compile to do { if (0) ... } while (0) everywhere
     # else.  A failure a user must see takes an event, not a diagnostic line.
-    "instr:-DAMINETXDUO_KEEP_SYMBOLS=ON -DAMINETXDUO_NXCENSUS=ON -DAMINETXDUO_SCHEDCOUNT=ON -DAMINETXDUO_RXPROBE=ON -DAMINETXDUO_SANA2_PROBE_RAW=ON -DAMINETXDUO_PROFILER=ON -DAMINETXDUO_RX_VERIFY_STATS=ON -DAMINETXDUO_NX_ERROR_CHECKING=ON -DAMINETXDUO_STACKPROBE=ON"
+    "instr:-DAMINETXDUO_KEEP_SYMBOLS=ON -DAMINETXDUO_NXCENSUS=ON -DAMINETXDUO_SCHEDCOUNT=ON -DAMINETXDUO_RXPROBE=ON -DAMINETXDUO_SANA2_PROBE_RAW=ON -DAMINETXDUO_PROFILER=ON -DAMINETXDUO_RX_VERIFY_STATS=ON -DAMINETXDUO_NX_ERROR_CHECKING=ON -DAMINETXDUO_STACKPROBE=ON -DAMINETXDUO_KEEP_LTO_TEMPS=ON"
     # The profiler's attribution aid, on its own arm.  It CANNOT ride `instr`:
     # -fno-inline-functions-called-once is the whole point of it, and `instr`
     # is the arm check-hot-calls.sh reads to assert that the per-frame receive
