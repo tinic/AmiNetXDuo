@@ -2335,7 +2335,9 @@ static ULONG t_leak_sem(struct Library *base, const Regs *r)
 static const VecRow controls[] =
 {
     V_("!noise64", 0, t_noop, VC_IMPL, 1, DEF_ITERS, NULL, NULL),
-    V_("!noise16", 0, t_noop, VC_IMPL, 1, FEW_ITERS, NULL, NULL)
+    V_("!noise16", 0, t_noop, VC_IMPL, 1, FEW_ITERS, NULL, NULL),
+    /* Same fresh TCP socket lifetime as shutdown v0, minus shutdown. */
+    V_("!close", 0, t_noop, VC_IMPL, 1, DEF_ITERS, pr_shutdown, po_shutdown)
 };
 
 static const VecRow broken[] =
@@ -2408,13 +2410,18 @@ static VOID run_variant(const VecRow *v, LONG idx, LONG variant)
     variants_run++;
 
     flushout();
+    if (v->prep == pr_shutdown)
+        Delay(10);
     sample(ctx.base, &before);
 
     for (i = 0; i < iters; i++)
     {
         r = regs_zero;
-        if (v->prep != NULL)
-            (VOID)v->prep(variant, &r);
+        if (v->prep != NULL && v->prep(variant, &r) == PREP_NA)
+        {
+            (VOID)check(FALSE, v->name, i, iters);
+            return;
+        }
         res = v->thunk(ctx.base, &r);
         if (has_expect && (LONG)res != expect)
             badrc++;
@@ -2422,6 +2429,15 @@ static VOID run_variant(const VecRow *v, LONG idx, LONG variant)
             v->post(variant, res);
     }
 
+    if (v->prep == pr_shutdown)
+    {
+        /* Count persistent changes separately from deferred cleanup. */
+        sample(ctx.base, &after);
+        say("immediate %s v%ld total=%ld task=%ld\n", (LONG)v->name, variant,
+            (LONG)before.free_mem - (LONG)after.free_mem,
+            (LONG)after.tasks - (LONG)before.tasks);
+        Delay(10);
+    }
     sample(ctx.base, &after);
 
     dbytes = (LONG)before.free_mem - (LONG)after.free_mem;

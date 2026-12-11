@@ -792,6 +792,11 @@ stage_host() {
         return 1
     fi
 
+    tools/check-emulator-success-selftest.sh || {
+        fail "emulator release evidence selftest"
+        return 1
+    }
+
     # Every submodule commit a release adds or drops is in a reviewed
     # manifest: throwaway repos, a forward and a non-ancestor move.
     if tools/check-submodule-delta-selftest.sh > "$BUILD/submodule-delta-selftest.log" 2>&1; then

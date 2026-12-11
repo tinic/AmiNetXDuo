@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_id: ${{ steps.ci.outputs.run_id }}
+      artifact_id: ${{ steps.ci.outputs.artifact_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +71,10 @@ jobs:
           echo "$verdict"
           run_id=$(printf '%s\n' "$verdict" | sed -n 's/.* run=\([0-9][0-9]*\) .*/\1/p')
           [ -n "$run_id" ] || { echo "::error::CI verdict carried no run id"; exit 1; }
+          tested=$(tools/check-emulator-success.sh "$GITHUB_SHA" "$run_id")
+          echo "$tested"
+          identity=${tested##*artifact=}
+          echo "artifact_id=${identity%%-*}" >> "$GITHUB_OUTPUT"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
       # Every submodule commit added or dropped since the previous v* tag is
@@ -104,7 +109,8 @@ jobs:
       - name: Download the exact CI candidate
         uses: actions/download-artifact@v4
         with:
-          name: release-candidate-${{ github.sha }}
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          merge-multiple: true
           path: build/candidate
           github-token: ${{ github.token }}
           run-id: ${{ needs.verify.outputs.run_id }}
@@ -177,7 +183,8 @@ jobs:
       - name: Download the exact CI candidate
         uses: actions/download-artifact@v4
         with:
-          name: release-candidate-${{ github.sha }}
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          merge-multiple: true
           path: build/candidate
           github-token: ${{ github.token }}
           run-id: ${{ needs.verify.outputs.run_id }}

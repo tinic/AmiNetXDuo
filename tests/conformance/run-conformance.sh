@@ -3,7 +3,7 @@
 # Run the bsdsocktest conformance suite against our bsdsocket.library.
 #
 #   tests/conformance/run-conformance.sh [-m MODEL] [-c CPU] [-t SECONDS]
-#                                        [-T TAG] [-a "SUITE ARGS"] [-p] [-b BUILDDIR]
+#                                        [-T TAG] [-a "SUITE ARGS"] [-p] [-b BUILDDIR] [-H user@peer]
 #
 # SPDX-License-Identifier: MIT
 
@@ -16,9 +16,11 @@ CPU=""
 TAG="${AMINETXDUO_RUN_TAG:-conformance}"
 ARGS="NOPAGE"
 PROBE=0
+PEER=""
 
-while getopts "m:c:t:T:a:b:p" opt; do
+while getopts "H:m:c:t:T:a:b:p" opt; do
     case "$opt" in
+        H) PEER="$OPTARG" ;;
         m) MODEL="$OPTARG" ;;
         c) CPU="$OPTARG" ;;
         t) TIMEOUT="$OPTARG" ;;
@@ -27,7 +29,7 @@ while getopts "m:c:t:T:a:b:p" opt; do
         b) AMINETXDUO_BUILD="$OPTARG" ;;
         p) PROBE=1 ;;
         *) echo "usage: $0 [-m model] [-c cpu] [-t secs] [-T tag] [-a args]" \
-                "[-b builddir] [-p]" >&2
+                "[-b builddir] [-p] [-H user@peer]" >&2
            exit 2 ;;
     esac
 done
@@ -58,6 +60,42 @@ fi
     echo "No a2065.device found. Set AMINETXDUO_A2065=<path>." >&2
     exit 2
 }
+
+# The bridged guest cannot reach the emulator host. Run the pinned helper
+# on the peer and only stop the process from this particular invocation.
+if [ -n "$PEER" ]; then
+    nic=${AMINETXDUO_AMIBERRY_BACKEND:?set the lab bridge interface}
+    peer_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PEER" "$@"; }
+    addr=$(peer_ssh 'printf "%s\\n" "$SSH_CONNECTION"' | awk 'NR==1 {print $3}')
+    [[ $addr =~ ^[0-9]+(\.[0-9]+){3}$ ]] &&
+        ip -4 route get "$addr" | grep -Fq "dev $nic " ||
+        { echo "conformance=FAIL peer_not_on_bridge"; exit 2; }
+    dir=$(peer_ssh 'mktemp -d /tmp/bsdsocktest.XXXXXXXX')
+    [[ $dir =~ ^/tmp/bsdsocktest\.[a-zA-Z0-9]+$ ]] || exit 2
+    cleanup_helper() {
+        peer_ssh "cd '$dir' || exit 1
+            if test -s pid; then
+                pid=\$(cat pid)
+                if grep -Fq '$dir/helper.py' /proc/\$pid/cmdline 2>/dev/null; then
+                    kill \"\$pid\" || exit 1
+                fi
+            fi
+            rm -f helper.py pid log && rmdir '$dir'" || echo "helper cleanup failed" >&2
+    }
+    trap cleanup_helper EXIT
+    peer_ssh "cd '$dir' && cat >helper.py" < "$ROOT/third_party/bsdsocktest/host/bsdsocktest_helper.py"
+    peer_ssh "cd '$dir' || exit 1
+        nohup timeout $((TIMEOUT + 90)) python3 '$dir/helper.py' --bind '$addr' >log 2>&1 </dev/null &
+        echo \$! >pid
+        for i in 1 2 3 4 5; do
+            sleep 1
+            kill -0 \$! 2>/dev/null || break
+            grep -q 'Listening on' log && exit 0
+        done
+        cat log >&2; exit 1"
+    ARGS="HOST $addr NOPAGE"
+    export AMINETXDUO_CONF_EXPECTED=142
+fi
 
 STAGE="$ROOT/build/conf-stage-$TAG"
 rm -rf "$STAGE"

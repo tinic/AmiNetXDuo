@@ -17,6 +17,7 @@ set -uo pipefail
 NAME=""
 declare -a REQUIRED=()
 declare -a MANDATORY=()
+NO_SKIP=0
 declare -a SKIPCODES=()
 NOTE=""
 
@@ -31,6 +32,7 @@ usage: tools/ci-arm.sh -n NAME [-r VAR]... [-R VAR]... [-s CODE]... [-m NOTE] --
             value FAILS the arm instead of turning an unrun gate green
   -s CODE   an exit code that means the command DID NOT TEST what this arm
             names.  The row says SKIPPED and this exits 0; it is not a pass
+  --no-skip fail if the command would skip or a required variable is empty
   -m NOTE   extra text for the summary row
 EOF
     exit 2
@@ -38,6 +40,7 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --no-skip) NO_SKIP=1; shift ;;
         -n) NAME="$2"; shift 2 ;;
         -r) REQUIRED+=("$2"); shift 2 ;;
         -R) MANDATORY+=("$2"); shift 2 ;;
@@ -79,6 +82,10 @@ row() {   # row <status> <detail>
 # split the row into two columns.
 cell() { printf '%s' "$1" | sed 's/|/\\|/g'; }
 
+if [ "$NO_SKIP" = 1 ] && [ "${#REQUIRED[@]}" -gt 0 ]; then
+    MANDATORY+=("${REQUIRED[@]}")
+    REQUIRED=()
+fi
 if [ "${#MANDATORY[@]}" -gt 0 ]; then
     for var in "${MANDATORY[@]}"; do
         [ -n "${!var:-}" ] && continue
@@ -120,6 +127,7 @@ wall=$((SECONDS - start))
 # remembered to annotate.
 for skipcode in 77 "${SKIPCODES[@]+"${SKIPCODES[@]}"}"; do
     [ "$rc" = "$skipcode" ] || continue
+    if [ "$NO_SKIP" = 1 ]; then break; fi
     printf 'arm="%s" status=skipped rc=%s wall_s=%s reason="it tested nothing"\n' \
            "$NAME" "$rc" "$wall"
     printf '::warning::%s did NOT run: it exited %s, which this arm declares' \

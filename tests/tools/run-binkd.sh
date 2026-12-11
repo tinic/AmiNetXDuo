@@ -44,7 +44,7 @@ BUILD="${AMINETXDUO_BUILD:-build/cm}"
 BOARD="${AMINETXDUO_AMIBERRY_BOARD:-a2065}"
 IFACE="${AMINETXDUO_AMIBERRY_BACKEND:-ens18}"
 PEER="${AMINETXDUO_PEER:-}"
-PORT="${AMINETXDUO_BINKD_PORT:-24560}"
+PORT="${AMINETXDUO_BINKD_PORT:-}"
 
 while getopts "m:t:b:N:B:P:p:" opt; do
     case "$opt" in
@@ -114,6 +114,18 @@ case "$PEER_IP" in
     [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;;
     *) echo "binkd=skipped reason=peer_address_unknown got='$PEER_IP'" >&2; exit 77 ;;
 esac
+# Ask the peer for a free TCP port. The server log below still decides
+# whether we won the bind race. Preserve explicit ports for fixed rigs.
+if [ -z "$PORT" ]; then
+    PORT=$(ssh -o BatchMode=yes "$PEER" python3 - <<'PYPORT'
+import socket
+with socket.socket() as sock:
+    sock.bind(("", 0))
+    print(sock.getsockname()[1])
+PYPORT
+    )
+fi
+[[ $PORT =~ ^[1-9][0-9]{0,4}$ ]] && [ "$PORT" -le 65535 ] || exit 2
 echo "==> peer $PEER is $PEER_IP, binkd on port $PORT"
 
 # --------------------------------------------------------------- the peer ---

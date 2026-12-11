@@ -107,6 +107,17 @@ case_ "an empty log"                       3 NOT_MEASURED "$T/empty"
 case_ "clean, but the emulator timed out"  1 FAIL         "$T/clean" 124
 case_ "clean, but the guest was wrong-CPU" 1 FAIL         "$T/clean" 4
 
+AMINETXDUO_CONF_EXPECTED=4
+case_ "full helper run" 0 PASS "$T/clean"
+sed 's/^ok 4 /ok 3 /' "$T/clean" > "$T/duplicate"
+case_ "duplicate test" 1 FAIL "$T/duplicate"
+sed 's/^ok 4 .*/ok 4 - # SKIP no helper/' "$T/clean" > "$T/skipped"
+case_ "helper skipped" 1 FAIL "$T/skipped"
+AMINETXDUO_CONF_EXPECTED=3
+case_ "unexpected plan" 1 FAIL "$T/clean"
+case_ "known failures with helper" 1 FAIL "$T/known"
+unset AMINETXDUO_CONF_EXPECTED
+
 # What the superseded harness graded, for the record: it exited with the
 # emulator's status, and conf_launcher.c:134 makes that 0 whatever happened.
 echo

@@ -181,7 +181,12 @@ for row in '!noise64' '!noise16'; do
 done
 
 set +e
-if [ "$NEGATIVE" = 1 ]; then MINCHECKS=1; else MINCHECKS=2000; fi
+MINCHECKS=2000
+if [ "$NEGATIVE" = 1 ]; then
+    MINCHECKS=1
+elif [ "${AMINETXDUO_APIDRILL_ONLY:-}" = shutdown ]; then
+    MINCHECKS=50
+fi
 verdict_guest apidrill "$MINCHECKS" "$RUN_RC" "$REPORT"
 VRC=$?
 set -e
@@ -201,7 +206,14 @@ else
         && pass "the table has all 150 LVOs in it" \
         || fail "the table has $C_ALL rows, the library has 150"
 
-    if [ "$NEGATIVE" != 1 ]; then
+    if [ "$NEGATIVE" != 1 ] && [ "${AMINETXDUO_APIDRILL_ONLY:-}" = shutdown ]; then
+        grep -E '^(immediate |V .* (!close|shutdown) )' "$REPORT" || true
+        for row in '!close v0' 'shutdown v0' 'shutdown v1'; do
+            grep -Eq "^V -?[0-9]+ $row it=[1-9][0-9]* .* task=0 " "$REPORT" ||
+                fail "missing or unbalanced $row"
+        done
+        [ "$C_DONE" = 1 ] || fail "expected only shutdown"
+    elif [ "$NEGATIVE" != 1 ]; then
         [ "$C_DONE" -ge "$MINCOVER" ] \
             && pass "$C_DONE of $C_ALL vectors called ($C_UNC uncovered)" \
             || fail "only $C_DONE of $C_ALL vectors were called, wanted $MINCOVER"

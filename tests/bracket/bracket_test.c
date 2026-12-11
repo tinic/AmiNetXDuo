@@ -2172,6 +2172,17 @@ static VOID bt_reap(BtTask *bt)
 {
     if (bt->bt_Stack != NULL)
     {
+        /* bt_finish publishes Done under Forbid immediately before RemTask.
+           A task explicitly removed by the parent has a NULL task pointer.
+           After a deadline neither its stack nor this program's code can
+           be released while it may still run. Let the guest watchdog stop
+           a wedged test, even if the child never signals us again. */
+        if (bt->bt_Task != NULL && bt->bt_Done == 0U)
+        {
+            t_check(0, "cannot reap a live Task", (LONG)bt_mark);
+            while (bt->bt_Done == 0U)
+                Delay(5);
+        }
         /* RemTask() freed the task and its MemList when the entry returned;
            the stack was deliberately not on that list. */
         FreeMem(bt->bt_Stack, bt->bt_StackSize);
