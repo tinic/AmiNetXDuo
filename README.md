@@ -1,67 +1,80 @@
-[![CodeQL](https://github.com/tinic/AmiNetXDuo/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/tinic/AmiNetXDuo/actions/workflows/github-code-scanning/codeql)
-
 # AmiNetXDuo
 
-An IPv4+IPv6 TCP/IP stack for classic AmigaOS, with the network commands that go
-with it. It provides `bsdsocket.library`, the socket API that Amiga network
-software already speaks, on top of
-[Eclipse ThreadX NetX Duo](https://github.com/eclipse-threadx/netxduo). It
-drives existing SANA-II network cards, and ships three SANA-II drivers.
+**Get your classic Amiga online.** Use your existing Amiga network programs,
+copy files with `scp`, or open Workbench in a browser on another computer.
+AmiNetXDuo provides `bsdsocket.library` for classic AmigaOS, with IPv4 and
+optional IPv6.
 
-> It gets a DHCP lease, configures itself by SLAAC, answers ARP and neighbour
-> discovery, and pings its gateway. It resolves DNS, moves TCP in both
-> directions, does HTTPS, and accepts incoming connections from other
-> machines. Version 0.11.1 scored **142 of 142** with the host helper on the independent
-> [`bsdsocktest`](https://github.com/tbdye/bsdsocktest) conformance suite.
-> `ssh` and `scp` run on it, and so do NFS mounts and ixemul programs.
+**[Download 1.0.0-rc7](https://github.com/tinic/AmiNetXDuo/releases/tag/v1.0.0-rc7)** · [Installation](#get-connected) · [Network cards](#network-cards) · [Manual](docs/user/AmiNetXDuo.guide) · [Release notes](CHANGELOG.md)
 
-## Why
+| A 1 MB A500 online | Workbench in a browser |
+|:---:|:---:|
+| ![Emulated A500 showing a DHCP lease, ping replies and NetMeter](docs/images/a500-kickstart204-micro.png) | ![A live Amiga Workbench desktop in Chrome](docs/images/web-console.png) |
+| Micro on an emulated 68000 with Kickstart 2.04 | Optional remote display on a trusted LAN |
 
-AmigaOS has never included a TCP/IP stack. Networking has always come from a
-third-party shared library, and each existing option has a limitation. AmiTCP
-3.0b2 is free and dates from 1994. AmiTCP 4.x and Miami are proprietary and
-effectively unobtainable. Roadshow, the one modern stack, is commercial and
-closed.
+## Will it run on my Amiga?
 
-AmiNetXDuo is MIT-licensed, with the exceptions named under Licence. It speaks
-the same socket API and reads the same configuration files as Roadshow, so
-existing software and existing habits carry over. It also speaks **IPv6**: on
-a network with an IPv6 router, a machine picks up an address without being
-configured for one.
+You need a **68000 or newer**, **AmigaOS 2.04 or newer**, and a network
+card with a SANA-II driver. Micro can run in 1 MB. Allow 2 MB for the installer.
 
-## Requirements
+One archive includes four versions. The installer suggests one based on your
+machine. If you need IPv6 or HTTPS, choose Everything or Fat.
 
-Any 68000 or better, AmigaOS 2.04 (Kickstart 37) or newer, 1 MB of RAM (the
-installer needs 2 MB), and a SANA-II network card. One binary serves every 68k: the library picks the code
-for the processor when it opens, and nothing has to match the machine. The fat
-stack is the exception and needs a 68020 or better.
-
-The archive carries four stacks. The installer asks which one to put on.
-
-| Stack | Leaves out | RAM while up |
+| Your setup | Start with | What you get |
 |---|---|---|
-| Full | nothing | 442 KB |
-| Minimal | IPv6, `.local` lookups, the packet filter, HTTPS, IPv4 multicast, the ARexx host, `TCP:` | 272 KB |
-| Micro | all of that, plus `getaddrinfo`/`getnameinfo`, ancillary data, out-of-band TCP and less-used administration calls; carries one interface and no route or address-allocation calls. DHCP, the classic resolver and raw sockets work | 243 KB |
-| Fat | nothing; the full stack, drivers and commands compiled for speed for a 68020 or better | Full + 120 KB |
+| 1–2 MB | **Micro** | One interface, IPv4, DHCP and classic DNS lookups |
+| More than 2 MB but less than 8 MB | **Minimal** | More IPv4 features, including `getaddrinfo()` |
+| 8 MB or more | **Everything** | The full stack with IPv6, HTTPS and `.local` names |
+| 68020 or newer with RAM to spare | **Fat** | Everything compiled for speed. The installer prefers it on Emu68 with 8 MB or more |
 
-<img src="docs/images/a500-kickstart204-micro.png" alt="AmiNetXDuo micro running on an emulated 68000 A500 with Kickstart 2.04 and 512 KB chip plus 512 KB trapdoor RAM" width="640">
+## Get connected
 
-The micro stack running on a **1 MB A500: 512 KB chip RAM + 512 KB trapdoor
-RAM**, with a 68000, Kickstart 2.04 (37.175) and Workbench 2.04. This Copperline
-session uses an emulated A2065 with SLIRP/NAT. The screenshot shows a DHCP
-lease, successful Internet pings and the available memory with NetMeter open.
-Installation used the modified Installer bundled with the archive.
+1. Download **`AmiNetXDuo-1.0.0-rc7.lha`** from the [rc7 release](https://github.com/tinic/AmiNetXDuo/releases/tag/v1.0.0-rc7). The nightly build is for testing.
+2. Unpack the archive on your Amiga and double-click **Install-AmiNetXDuo**.
+3. Select your network card and keep **DHCP** if your router assigns addresses. Leave the web server off for now.
+4. Restart if you enabled networking at boot. Otherwise run `Execute S:Network-Startup` in a Shell to start the network manually.
 
-### Network cards
+Run `ShowNetStatus`. Look for **Network stack: running**, an online interface
+and an address other than `0.0.0.0`. Find **Default route** in the report.
+Use that address in place of `10.0.2.2` below.
 
-Any SANA-II driver works. The archive also brings its own:
+```text
+ping 10.0.2.2 COUNT 3
+host www.example.com
+```
+
+If the router replies and `host` returns an address, try your usual network
+program. If only the name lookup fails, check the name servers in
+`ShowNetStatus`. The [manual](docs/user/AmiNetXDuo.guide) includes a
+troubleshooting guide.
+
+## From Workbench
+
+| I want to… | Open |
+|---|---|
+| See my IP address and transfer rates | **NetMeter**. Click an address to copy it. |
+| Take a connection online or offline | **NetSwitch** |
+| Change a network setting | **NetPrefs** |
+| Join a supported wireless network | **NetWirelessPrefs** |
+
+**Updates.** When enabled, the daily check sends your installed version and
+profile to `aminetxduo.tinic.info`. Use **NetPrefs → Updates** to change
+channels, check now or turn checks off.
+
+## Network cards
+
+Use your existing SANA-II driver or one of the three bundled drivers.
 
 | Driver | Cards |
 |---|---|
 | `anxnet.device` | A2065, Ameristar A2065, Ariadne, Ariadne II, AmigaNet, LAN Rover, X-Surf, X-Surf 100, X-Surf 500; PCMCIA: NE2000-compatible, D-Link DL10019/DL10022 (DFE-670TXD), 3Com 3C589, Megahertz/3Com LAN+modem |
 | `anxgenet.device` | Raspberry Pi 4/CM4 Ethernet, PiStorm32 with [Emu68](https://github.com/michalsc/Emu68/releases) 1.1 alpha.1 or newer |
 | `anxwifipi.device` | Raspberry Pi 4 Wi-Fi, PiStorm32 with Emu68 (experimental) |
+
+Pi Wi-Fi requires firmware. X-Surf 100 owners should check switch flow control before testing throughput.
+
+<details>
+<summary><strong>Card detection, Wi-Fi setup and X-Surf 100 flow control</strong></summary>
 
 The installer finds the card and writes the interface definition; on Emu68 it
 finds the Pi's Ethernet and Wi-Fi itself. On an Emu68 older than 1.1 alpha.1
@@ -124,6 +137,11 @@ See the [manual](docs/user/AmiNetXDuo.guide), "X-Surf 100 and flow control",
 for setup checks, overrun counters and guidance for switches without this
 setting. The measured figures below are examples, not the card's link speed.
 
+</details>
+
+<details>
+<summary><strong>Machines, drivers and measured speeds</strong></summary>
+
 ### Measured on
 
 What the numbers in this file come from, and what CI boots. A card or a
@@ -151,10 +169,78 @@ installer and the card-eject path. Release end-to-end testing consumes the
 exact candidate archive produced by CI rather than rebuilding it. Roadshow and
 AmiTCP_NG coexist on the same disk, selected at boot (`SYS:Stacks`).
 
-## Installing
+</details>
 
-Download the `.lha` from [Releases](https://github.com/tinic/AmiNetXDuo/releases),
-unpack it, and run `Install-AmiNetXDuo`. It asks:
+## Files, Shell and Workbench from another computer
+
+**Trusted networks only.** The optional web server has no password. Anyone
+who can reach it can use the features you enable, including file access,
+Shell commands and remote control. Keep it off public networks.
+
+To share just one drawer on your LAN, create `Work:Public` and run
+`httpd Work:Public 8080 -F`. Open `http://<amiga-address>:8080/files`
+on another computer, replacing `<amiga-address>` with the address in NetMeter.
+
+<details>
+<summary><strong>File manager, browser Shell and remote display</strong></summary>
+
+`httpd -F` serves a file manager at **`http://<address>/files`**. It browses the
+mounted volumes and opens, uploads, creates, renames and deletes files and
+drawers through the same WebDAV interface that desktop file managers mount.
+Its CodeMirror editor provides line numbers, undo and redo, search, and
+Ctrl/Cmd+S saving without leaving the browser. Saves carry the file's ETag,
+so a copy changed after it was opened is refused instead of overwritten.
+It detects extensionless Amiga text such as `startup-sequence`, while keeping
+binary files as downloads.
+Nothing is fetched from the Internet; the whole page is about 107 KB compressed.
+Starting `httpd` with an explicit drawer, such as `httpd Work:Public 8080 -F`,
+keeps the older restricted-share form and exposes only that drawer.
+
+`httpd -T` serves an AmigaDOS Shell at `/shell`, beside the volumes that it
+already shares. `httpd -C` serves the machine's display at `/console`, chipset
+and RTG screens alike. The installer offers to start the volume server, file
+manager, Shell and display when the machine boots.
+
+On a Zorro III [MNT ZZ9000](https://mntre.com/zz9000/), `/console` can move both
+framebuffer readback and delta encoding from the 68k to the card's ARM processor.
+`httpd` detects the console-encode service automatically and falls back to its
+normal 68k path when the service is absent, so there is no setting to maintain.
+On the 25 MHz A3000 this raised a continuously dragged ZZ9000 Workbench from
+about 0.5 to about 10 frames per second. The required firmware, a ready-to-flash
+`BOOT.bin`, installation instructions and rollback instructions are in the
+[AmiNetXDuo ZZ9000 firmware fork](https://github.com/tinic/zz9000-firmware).
+
+![A live AmigaDOS Shell in Chrome](docs/images/web-shell.png)
+
+The Shell is a real console, not a pipe. `Ed` and `More` work, and so do the
+cursor keys and the history. A program that asks how big the window is gets an
+answer. On an A1200 the prompt appears in 44 ms, and a press of Return shows
+the output about 23 ms later.
+
+For automation, the [host-side remote-control tool](docs/user/remote-control.md)
+turns a Shell command into JSON output with an exit code and timeout, transfers
+files through WebDAV, and captures or controls the display with PNG feedback.
+
+</details>
+
+## Reference
+
+[User manual](docs/user/AmiNetXDuo.guide) · [Compatibility gaps](docs/GAPS.md) · [Report an issue](https://github.com/tinic/AmiNetXDuo/issues/new)
+
+<details>
+<summary><strong>Memory use and profile differences</strong></summary>
+
+| Stack | Leaves out | RAM while up |
+|---|---|---|
+| Full | nothing | 442 KB |
+| Minimal | IPv6, `.local` lookups, the packet filter, HTTPS, IPv4 multicast, the ARexx host, `TCP:` | 272 KB |
+| Micro | all of that, plus `getaddrinfo`/`getnameinfo`, ancillary data, out-of-band TCP and less-used administration calls; carries one interface and no route or address-allocation calls. DHCP, the classic resolver and raw sockets work | 243 KB |
+| Fat | nothing; the full stack, drivers and commands compiled for speed for a 68020 or better | Full + 120 KB |
+
+</details>
+
+<details>
+<summary><strong>Installer choices, configuration files and upgrades</strong></summary>
 
 | Question | Default |
 |---|---|
@@ -169,12 +255,6 @@ unpack it, and run `Install-AmiNetXDuo`. It asks:
 | Start `httpd` at boot, exposing mounted volumes with a browser file manager and Shell; the port at Expert | no, 80 |
 | Set the clock at boot, and from which server (Expert) | yes, `pool.ntp.org` |
 
-With automatic checks enabled, `UpdateAmiNetXDuo` checks once a day after
-the network starts. It sends the installed version and stack profile to
-`aminetxduo.tinic.info`. Use **NetPrefs → Updates** to turn checks off,
-select the release channel or check now. The [manual](docs/user/AmiNetXDuo.guide)
-describes signature checks, trial boots and automatic rollback.
-
 The configuration follows the layout of Roadshow: `DEVS:NetInterfaces/<name>`
 defines an interface, `DEVS:Internet/routes`, `DEVS:Internet/name_resolution`
 and the `/etc`-style netdb files hold the rest. **A definition does not start
@@ -187,9 +267,14 @@ commented copy of every configuration file; and `Developer/`, the headers that
 the NDK does not declare and the CPU profiler,
 [Geiger](https://github.com/tinic/geiger).
 
+</details>
+
+<details>
+<summary><strong>Command reference</strong></summary>
+
 ## Commands
 
-| | |
+| Command | Purpose |
 |---|---|
 | `NetSetup` | ask the questions for one interface, and write the configuration files |
 | `NetPrefs` | Workbench editor for interface, address, device and tuning settings; preserves comments and unknown keywords |
@@ -229,49 +314,10 @@ the `NetPrefs` and `NetWirelessPrefs` programs and icons in `SYS:Prefs`, `NetMet
 installation places all five in its drawer. `C:` carries no icons. Every command that resolves a name
 takes `-4` and `-6`.
 
-## Files, a Shell and the display in a web browser
+</details>
 
-`httpd -F` serves a file manager at **`http://<address>/files`**. It browses the
-mounted volumes and opens, uploads, creates, renames and deletes files and
-drawers through the same WebDAV interface that desktop file managers mount.
-Its CodeMirror editor provides line numbers, undo and redo, search, and
-Ctrl/Cmd+S saving without leaving the browser. Saves carry the file's ETag,
-so a copy changed after it was opened is refused instead of overwritten.
-It detects extensionless Amiga text such as `startup-sequence`, while keeping
-binary files as downloads.
-Nothing is fetched from the Internet; the whole page is about 107 KB compressed.
-Starting `httpd` with an explicit drawer, such as `httpd Work:Public 8080 -F`,
-keeps the older restricted-share form and exposes only that drawer.
-
-`httpd -T` serves an AmigaDOS Shell at `/shell`, beside the volumes that it
-already shares. `httpd -C` serves the machine's display at `/console`, chipset
-and RTG screens alike. The installer offers to start the volume server, file
-manager, Shell and display when the machine boots.
-
-On a Zorro III [MNT ZZ9000](https://mntre.com/zz9000/), `/console` can move both
-framebuffer readback and delta encoding from the 68k to the card's ARM processor.
-`httpd` detects the console-encode service automatically and falls back to its
-normal 68k path when the service is absent, so there is no setting to maintain.
-On the 25 MHz A3000 this raised a continuously dragged ZZ9000 Workbench from
-about 0.5 to about 10 frames per second. The required firmware, a ready-to-flash
-`BOOT.bin`, installation instructions and rollback instructions are in the
-[AmiNetXDuo ZZ9000 firmware fork](https://github.com/tinic/zz9000-firmware).
-
-![A live AmigaDOS Shell in Chrome](docs/images/web-shell.png)
-
-![A live Amiga Workbench display in Chrome](docs/images/web-console.png)
-
-The Shell is a real console, not a pipe. `Ed` and `More` work, and so do the
-cursor keys and the history. A program that asks how big the window is gets an
-answer. On an A1200 the prompt appears in 44 ms, and a press of Return shows
-the output about 23 ms later.
-
-**There is no password.** Anyone who can reach the port gets the Shell, the
-display and every mounted volume.
-
-For automation, the [host-side remote-control tool](docs/user/remote-control.md)
-turns a Shell command into JSON output with an exit code and timeout, transfers
-files through WebDAV, and captures or controls the display with PNG feedback.
+<details>
+<summary><strong>Local names, HTTPS, SSH and SCP</strong></summary>
 
 ## Finding the machine by name
 
@@ -311,6 +357,11 @@ OpenSSH key copied straight across is not read. Name the key with `-i`, and
 generate it on a PC, which has the entropy and the speed for it. The manual
 has the exact commands.
 
+</details>
+
+<details>
+<summary><strong>Existing Amiga software and socket compatibility</strong></summary>
+
 ## Existing software
 
 Software that resolves a name with `getaddrinfo()` and connects to whatever it
@@ -341,15 +392,18 @@ binaries it found no caller of any of the 21. Attribution covers 399 of the
 559 archives that contain a bsdsocket binary (71%), so that absence is strong
 evidence, not proof.
 
-## Building from source
+</details>
 
-**[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** covers the build, its options,
-the test suites, continuous integration, the measurement method and the CPU
-profiler.
+## For developers
 
-The [project-priority matrix](docs/plans/PROJECT-PRIORITIES.md) records the current
-support, compatibility and release-safety priorities separately from the
-known-defect [backlog](docs/BACKLOG.md).
+AmiNetXDuo implements the Amiga socket API on
+[Eclipse ThreadX NetX Duo](https://github.com/eclipse-threadx/netxduo).
+[Build and test](docs/DEVELOPMENT.md) · [Conformance](docs/CONFORMANCE.md) · [Known issues](docs/BACKLOG.md) · [Security](SECURITY.md)
+
+The project uses the [MIT licence](LICENSE) with separate terms for some components.
+
+<details>
+<summary><strong>Acknowledgements and component licences</strong></summary>
 
 ## Acknowledgements
 
@@ -381,3 +435,5 @@ MIT, with these exceptions, each confined to the files it names:
 | The CA root set | MPL 2.0, Mozilla's, file-scoped | `DEVS:Internet/certificates`, from `third_party/cacert` |
 | `WirelessManager` | wpa_supplicant's three-clause BSD licence, Copyright (c) 2003-2010 Jouni Malinen and contributors, (c) 2011-2025 Neil Cafferkey. The unmodified binary from Aminet [`driver/net/prism2v2`](https://aminet.net/package/driver/net/prism2v2); its notice ships beside it and is installed as `WirelessManager-LICENSE` | `third_party/wirelessmanager` |
 | `anxwifipi.device` | MPL 2.0 (Michal Schulz's WiFiPi.device, forked; ISC Broadcom/OpenBSD headers and an Apache-2.0 register header inside it, listed in its NOTICE). File-scoped: its sources are the submodule's and are published there | `third_party/wifipi`, built by `src/wifipi/CMakeLists.txt` |
+
+</details>
