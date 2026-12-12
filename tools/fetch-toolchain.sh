@@ -43,12 +43,12 @@ case "$OS/$ARCH" in
     Linux/x86_64|Linux/amd64)
         TC_PLATFORM="linux-x86_64"
         TC_ASSET_PLATFORM="x86_64-linux"
-        TC_SHA256="fc41c1a94f4bb641ba89ae8549643df1c27344e169d70710e4a5edac4d63254e"
+        TC_SHA256="2aebb27d4f31ce25b6cbbc2dd82a1184b69898cfa18ea1bce807bd7e352003ea"
         ;;
     Darwin/arm64|Darwin/aarch64)
         TC_PLATFORM="darwin-arm64"
         TC_ASSET_PLATFORM="arm64-darwin"
-        TC_SHA256="3213c3a360bd2185a2bfd98dda7d90adf6c767cbcde2187c7367007ce22b4628"
+        TC_SHA256="039065066f0ed646ae932e73e2efdee85d568e487a1f1198e4578e3b61b36348"
         ;;
     *)
         TC_PLATFORM=""

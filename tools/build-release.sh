@@ -31,6 +31,14 @@ cmake --build build/release-micro --parallel --target release_libraries
 
 # fat carries its own drivers and commands, so the whole payload.
 cmake --preset fat -B build/release-fat "$KEY_OPT"
+# Release candidates must use the committed training for all four images.
+# The release_payload dependency pgo_check verifies actual GCC profile use.
+grep -qx 'AMINETXDUO_PGO:STRING=USE' build/release-fat/CMakeCache.txt &&
+    grep -qx 'AMINETXDUO_PGO_DIR:PATH=' build/release-fat/CMakeCache.txt &&
+    grep -qx 'images=anxnet,bsdsocket,httpd,tls' pgo/fat/profile.txt || {
+    echo "release_candidate=FAIL missing_or_overridden_fat_profile" >&2
+    exit 1
+}
 cmake --build build/release-fat --parallel --target release_payload
 
 AMINETXDUO_CLIENT_ANY=1 AMIGA_CLIENT_ARCH=-m68000 \
@@ -48,6 +56,17 @@ AMINETXDUO_SCP_FAT=build/ssh-fat/scp \
 AMINETXDUO_SCP_RUNNER_FAT=build/ssh-fat/scp-runner \
 AMINETXDUO_DIST_NO_BUILD=1 \
     dist/make-dist.sh -b build/release
+
+# Ensure the staged files are the outputs that passed pgo_check.
+for pair in bsdsocket/bsdsocket.library:Libs/fat/bsdsocket.library \
+            tlslib/tls.library:Libs/fat/tls.library \
+            netdev/anxnet.device:Devs/Networks/fat/anxnet.device \
+            tools/httpd:C/fat/httpd; do
+    cmp "build/release-fat/src/${pair%:*}" "build/dist/AmiNetXDuo/${pair#*:}" || {
+        echo "release_candidate=FAIL fat_image=${pair#*:}" >&2
+        exit 1
+    }
+done
 
 for path in \
     C/ssh C/scp C/scp-runner Installer \
@@ -109,6 +128,7 @@ manifest=build/dist/release-candidate.txt
     echo "version=$(tools/version.sh --product)"
     echo "compound_version=$(tools/version.sh --compound)"
     echo "toolchain_sha=$(tools/fetch-toolchain.sh --print-sha)"
+    echo "fat_profile_sha256=$(hash_file pgo/fat/profile.pgo)"
     echo "archive=$(basename "$archive")"
     echo "archive_sha256=$(hash_file "$archive")"
     for f in full fat minimal micro; do

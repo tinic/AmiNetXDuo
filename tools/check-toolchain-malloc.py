@@ -37,21 +37,18 @@ EXPECTED_MALLOC_SHA256 = {
 }
 
 
-# AmigaPorts 16.2-rc25 (newlib 5863aa0e): eight multilibs, identical on Linux
-# and macOS. The custom allocator is mallocr.cpp; 5863aa0e gave malloc() a
-# benaphore of the heap's own in place of a dummy mutex, so these bytes differ
-# from rc22 to rc24 in source, not only in the compiler. libc_a-malloc.o is
-# only a public wrapper around _malloc_r and must never stand in for the
-# allocator in this gate.
+# AmigaPorts 16.2-rc28. Verified identical allocator objects across the
+# Linux and macOS releases, in both libc and libg for all eight multilibs.
+# libc_a-malloc.o wraps _malloc_r. Pin the implementation in mallocr.cpp.
 AMIGAPORTS_MALLOC_SHA256 = {
-    "": "ac56c08a424dce74c6486d2c96dbc9f58c382e1a953ceb1ce06ef7d212cba3c5",
-    "libb": "aad9c851f01518fa658a754406005850636bd7a6d22513627b1f37947c2f91bf",
-    "libb/libm020": "ca781684cb04a7cc6041c8130ddfa5e226f82e472a7e8c5070b2221150b76e78",
-    "libb/libm020/libm881": "ca781684cb04a7cc6041c8130ddfa5e226f82e472a7e8c5070b2221150b76e78",
-    "libb32/libm020": "d965a090cabfedcfbbf459c8031396be12acbb3c3edc2ea56ea349dae11bfeb9",
-    "libb32/libm020/libm881": "d965a090cabfedcfbbf459c8031396be12acbb3c3edc2ea56ea349dae11bfeb9",
-    "libm020": "62c399918b1c2d4eb9622629d5a9741400987b7df98e44f11953d333cfc7645e",
-    "libm020/libm881": "62c399918b1c2d4eb9622629d5a9741400987b7df98e44f11953d333cfc7645e",
+    "libb": "9c81d70340c73bce29719ff61116db95a81f29046f181bea71a308123773ac8e",
+    "libb/libm020": "5d91e55e51b59b7760efa1ee1afa298fb6c2ff5ef5869691b3e7d4b2d368c999",
+    "libb/libm020/libm881": "fd37eca8b94162ef8923ee6741dc93b9608c1dc09bcf6b4fc5593fbaff3ebe54",
+    "libb32/libm020": "3364053d9df0620899158924fb3cc609bc727bbec44d05a43b7ba43a83342a3a",
+    "libb32/libm020/libm881": "9faf1a675b85537d0bc5a20cdc503c65ff7c44dd257126e3d8929830f247c743",
+    "": "d360e36e45e415a0decad63df7e7b118676fb7b15a1b96004e67c82db107b575",
+    "libm020": "71553be400841e560abdfc2267305cc9571f21a211e2850ef19163736781e6f7",
+    "libm020/libm881": "7c1633e7d93a25c5cf78b94769dd496c9713628766198d18f10dfcea1f14206c"
 }
 
 

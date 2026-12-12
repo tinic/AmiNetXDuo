@@ -1,4 +1,4 @@
-/* Automatically generated header (sfdc 1.14)! Do not edit! */
+/* Automatically generated header (sfdc 1.15)! Do not edit! */
 
 #ifndef _INLINE_TLS_H
 #define _INLINE_TLS_H
@@ -16,7 +16,7 @@ struct TLSConnection * __TLSOpenA(__reg("a6") struct Library * , __reg("a0") APT
 #define TLSOpenA(socketBase, sock, tags) __TLSOpenA(TLSBase, (socketBase), (sock), (tags))
 
 #if !defined(NO_INLINE_STDARG) && (__STDC__ == 1L) && (__STDC_VERSION__ >= 199901L)
-struct TLSConnection * __TLSOpenTags(__reg("a6") struct Library * , __reg("a0") APTR socketBase , __reg("d0") LONG sock , ULONG tag1 , ... ) = "\tmove.l\ta1,-(a7)\n\tlea\t4(a7),a1\n\tjsr\t-30(a6)\n\tmovea.l\t(a7)+,a1";
+struct TLSConnection * __TLSOpenTags(__reg("a6") struct Library * , __reg("a0") APTR socketBase , __reg("d0") LONG sock , ULONG tag1 , ... ) = "\tlea\t0(a7),a1\n\tjsr\t-30(a6)";
 #define TLSOpenTags(socketBase, sock, ...) __TLSOpenTags(TLSBase, (socketBase), (sock), __VA_ARGS__)
 #endif
 

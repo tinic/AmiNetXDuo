@@ -1,4 +1,4 @@
-/* Automatically generated header (sfdc 1.14)! Do not edit! */
+/* Automatically generated header (sfdc 1.15)! Do not edit! */
 
 #ifndef _INLINE_AMINETXDUO_H
 #define _INLINE_AMINETXDUO_H

@@ -21,29 +21,30 @@ set -euo pipefail
 
 # The amiga-gcc build system itself.
 PIN_AMIGA_GCC_URL="https://github.com/AmigaPorts/m68k-amigaos-gcc"
-PIN_AMIGA_GCC_SHA="7809c2df273947149689f1c73c4e841aaca4af25"
+PIN_AMIGA_GCC_SHA="e25e3fa31a7d08693ca1e6b087f60ef77732b86a"
 
 # projects/<name>|<remote that serves this commit>|<commit>|<branch it was on>
 #
 # The branch is recorded only so a human can find the commit again; nothing
 # reads it as a pin.
 PINS="
-amiga-netinclude|https://github.com/AmigaPorts/amiga-netinclude|a2529359b2e06bf9b0a92765f73a5f172378fe8b|main
-binutils|https://github.com/AmigaPorts/binutils-gdb|182a5100c88386b6f59b38c4d89eb150235f92c2|amiga-2.46
-clib2|https://github.com/AmigaPorts/clib2|0b527f3f7fa3b806725458c835d185fea04c0902|master
-fd2pragma|https://github.com/AmigaPorts/fd2pragma|bcffac5c89295baf1db033addc984312b4b4a722|master
-fd2sfd|https://github.com/AmigaPorts/fd2sfd|a0ae60d140fdfd30f889810faea07cc6968d1fd0|master
-gcc|https://github.com/AmigaPorts/gcc|4a30559c9f3baf1b3e68a9b3a9185700fd726951|amiga16.2
+amiga-netinclude|https://github.com/AmigaPorts/amiga-netinclude|bb339145e16ead6aa2e5a02a0919ee08ec644295|main
+binutils|https://github.com/AmigaPorts/binutils-gdb|aa875d54ec5b0c2313c21bfb38f4a66530f5e8fb|amiga-2.47
+clib2|https://github.com/AmigaPorts/clib2|2a82de40502a1c97d85cd28dd0f117a8732a3483|master
+fd2pragma|https://github.com/AmigaPorts/fd2pragma|351b3b9d6eb3afeac9cc28343c08643324770f54|master
+flexcat|https://github.com/AmigaPorts/flexcat|ef1598d734fe73bc4e1d8be6b273263567b1b33c|master
+gcc|https://github.com/AmigaPorts/gcc|c17f07924a10d9864fa77a13efbfff977820e552|amiga16.2
 ira|https://github.com/AmigaPorts/ira|bb7c11384a32c409341fdb0d16d715b7959a0290|master
 lha|https://github.com/AmigaPorts/lha|979815dc8699a9c5018de067946737c83ec6f697|master
+libc-test|https://github.com/AmigaPorts/libc-test|f171934890caaccdb93b6afe0f7362488e09029b|amiga
 libdebug|https://github.com/AmigaPorts/libdebug|76c7dbfeaac79516117dc810e3ba9b34d5f54a69|master
-libnix|https://github.com/AmigaPorts/libnix|00e31461cf7242c03723ad21fd24d65d660c1896|master
-newlib-cygwin|https://github.com/AmigaPorts/newlib-cygwin|25f097be1aa733c34afbf6e3c862ba7db6362c4d|amiga
-sfdc|https://github.com/AmigaPorts/sfdc|4c670c89a1e56708371b5e863421b10302a2e2c1|master
+libnix|https://github.com/AmigaPorts/libnix|6bf33dda6fbfafdefbc10ea7fe6da4e4a9e4763b|master
+newlib-cygwin|https://github.com/AmigaPorts/newlib-cygwin|97acc1a3ae2ec0f944198ee1c5bcbacfca15bd59|amiga
+sfdc|https://github.com/AmigaPorts/sfdc|c209da196bfa98c9829effdd90b7d22f896094cf|master
 vasm|https://github.com/AmigaPorts/vasm|de93f7dd067001532cff663730133601edb274cb|master
-vbcc|https://github.com/AmigaPorts/vbcc|8a1ea8062b7ab1301d3a2822ef4188b917fa57f5|vbcc-20260112
+vbcc|https://github.com/AmigaPorts/vbcc|37301d148f6e34526b08855f5665d9dc1df4089e|vbcc-20260112
 vlink|https://github.com/AmigaPorts/vlink|ce46ccfda0e30eda5b12b9a5d0259d8eaefdefe9|master
-aros-stuff|https://github.com/AmigaPorts/aros-stuff|2cb0958d9b1d3642132e8c63d73028438c45c265|master
+aros-stuff|https://github.com/AmigaPorts/aros-stuff|622d69af242de28fcb840d3bd0caf44b0e01b5f6|master
 "
 
 # Optional per-module fallback remotes, resolved dynamically as
