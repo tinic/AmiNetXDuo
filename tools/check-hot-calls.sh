@@ -160,7 +160,14 @@ fi
 # The gate is only as good as its ability to SEE a call.  Prove the counter
 # works on this image before trusting a zero: a function everyone agrees is
 # called out of line must come back non-zero.
-canary=$(grep "jsr" "$DIS" | grep -c "_n68k_rx_verify_sum")
+# With local symbols discarded, objdump names unrelated code by its
+# offset from the preceding global. rc28 labels two routines after the
+# RTS of _ami_sana2_copy_to_buff as +0x2e and +0x88. Count entry points
+# including GCC clones (.isra.N, .constprop.N, etc.), excluding offsets.
+count_calls() {
+    grep -Ec "[[:space:]]jsr[[:space:]].*<$1([.][[:alnum:]_.]+)?>" "$DIS"
+}
+canary=$(count_calls _n68k_rx_verify_sum)
 if [ "$canary" -eq 0 ]; then
     echo "hot_calls=FAIL reason=canary_not_found sym=_n68k_rx_verify_sum"
     echo "  The jsr counter found no call to a function that is called once"
@@ -192,7 +199,7 @@ bad=0
 checked=0
 for sym in $MUST_BE_INLINED; do
     checked=$((checked + 1))
-    n=$(grep "jsr" "$DIS" | grep -c "$sym")
+    n=$(count_calls "$sym")
     if [ "$n" -ne 0 ]; then
         echo "hot_calls=FAIL sym=$sym jsr_sites=$n"
         echo "  $sym is on the per-frame receive path and used to be inlined."
