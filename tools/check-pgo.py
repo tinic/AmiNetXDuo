@@ -342,6 +342,9 @@ def selftest(args):
     sum_max = max(c for p in merged.values() for r in p[2] if r[2] for c in r[2])
     counts = {}
     with tempfile.TemporaryDirectory(prefix="check-pgo-") as tmp:
+        # GCC uses the physical working directory for .gcda names. macOS
+        # temp paths through /var or /tmp otherwise miss the prefix match.
+        tmp = os.path.realpath(tmp)
         for case, smax in (("with_summary", sum_max), ("without_summary", None)):
             gcda = os.path.join(tmp, case, "gcda")
             # As the build compiles it: from the object's CMake directory,

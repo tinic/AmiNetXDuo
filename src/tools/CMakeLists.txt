@@ -145,8 +145,8 @@ function(aminetxduo_add_tool target output)
     # rather than libgcc's.  tool_startup.S's ami_rt_cpu_select() call is what
     # pulls the archive before LTRANS invents the libcall; tools/check-rt-
     # helpers.sh says which commands need the keyword.  It is not free for one
-    # that does not: the 32-bit five come from newlib otherwise, and ours are
-    # dispatched and 572 bytes larger.
+    # that does not: the stock 32-bit helpers come from libgcc on rc28, and
+    # our dispatched versions cost extra space.
     if(TOOL_RT AND TARGET aminetxduo_m68k_rt)
         target_link_libraries(${target} PRIVATE aminetxduo_m68k_rt)
         target_compile_definitions(${target} PRIVATE AMINETXDUO_TOOL_RT)
@@ -724,6 +724,9 @@ aminetxduo_add_tool(tool_shownetservices ShowNetServices
 # should be the only command that carries them.
 aminetxduo_add_tool(tool_shownetstatus ShowNetStatus NX
     SOURCES shownetstatus.c tool_events.c tool_passive.c ${TOOLS_DEVDIAG})
+# Fat LTO can partition the version tag away from all live literals.
+# Keep it as a linker root even when that partition has no other users.
+target_link_options(tool_shownetstatus PRIVATE "-Wl,-u,_shownetstatus_version_tag")
 aminetxduo_add_tool(tool_netstat       netstat       NX SOURCES netstat.c)
 # ping is config-only now, and that is the fix rather than a tidy-up: it used
 # to link its own ThreadX and NetX Duo and call nx_icmp_ping() on an NX_IP that

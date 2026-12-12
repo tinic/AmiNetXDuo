@@ -18,7 +18,7 @@
 
 const char *const tool_name = "ShowNetStatus";
 
-static const char version_tag[] __attribute__((used)) =
+const char shownetstatus_version_tag[] __attribute__((used)) =
     TOOL_VERSTAG("ShowNetStatus");
 
 #define TEMPLATE    "INTERFACE/M,INTERFACES/S,ARPCACHE=ARP/S,ROUTES/S," \

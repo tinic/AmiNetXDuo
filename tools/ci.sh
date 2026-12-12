@@ -792,6 +792,11 @@ stage_host() {
         return 1
     fi
 
+    tools/check-rt-helpers-selftest.sh || {
+        fail "runtime helper map selftest"
+        return 1
+    }
+
     tools/check-emulator-success-selftest.sh || {
         fail "emulator release evidence selftest"
         return 1

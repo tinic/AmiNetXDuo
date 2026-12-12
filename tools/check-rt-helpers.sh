@@ -38,7 +38,7 @@ tools/profiler
 
 # The members libgcc supplies for the routines ami_udivdi3.c defines, plus
 # _clz.o, which has no call site of its own and arrives as _udivdi3.o's table.
-MEMBERS='_udivdi3|_umoddi3|_divdi3|_moddi3|_udivmoddi4|_muldi3|_mulsi3'
+MEMBERS='_udivdi3|_umoddi3|_divdi3|_moddi3|_udivmoddi4|_divmoddi4|_muldi3'
 MEMBERS="$MEMBERS"'|_udivsi3|_umodsi3|_divsi3|_modsi3|_lshrdi3|_ashldi3'
 MEMBERS="$MEMBERS"'|_ashrdi3|_clz'
 
@@ -66,7 +66,14 @@ for dir in $DIRS; do
 
         checked=$((checked + 1))
 
-        bad=$(grep -oE "libgcc\.a\(($MEMBERS)\.o\)" "$img.map" | sort -u | tr '\n' ' ')
+        # rc28 moved the stock 68000 multiply from libc to libgcc. Images
+        # without our runtime use that 32-bit helper by design. For an RT
+        # image, check the multiply and rc28's renamed division helpers too.
+        members=$MEMBERS
+        if grep -Fq 'libaminetxduo_m68k_rt.a' "$img.map"; then
+            members="$members"'|_mulsi3|_amigaos_u?(div|mod)si3'
+        fi
+        bad=$(grep -oE "libgcc\.a\(($members)\.o\)" "$img.map" | sort -u | tr '\n' ' ')
         if [ -n "$bad" ]; then
             echo "rt_helpers=FAILED image=$dir/$name members=$bad"
             rc=1
