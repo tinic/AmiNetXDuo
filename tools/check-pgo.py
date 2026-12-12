@@ -27,7 +27,8 @@ THREE GATES, each one key=value line, exit 1 when any fails:
                  Another compiler drops almost all of the profile: the move
                  to a new toolchain lost 858 functions of 1,500.
   pgo_applied    every C object linked into a trained image was compiled with
-                 the profile and has profile data, and at least half the
+                 the profile and has profile data. Each image must have
+                 applied counts. Across all images at least half the
                  functions the training ran were built with their counts.
                  A new source file in bsdsocket.library or httpd fails
                  here.
@@ -236,12 +237,13 @@ def gate(args):
                  with_profile=0, executed=0, lost=0)
     missing = []
     lost_all = []
+    unprofiled_images = []
     seen = set()
     for image in [i for i in info.get("images", "").split(",") if i]:
         mapfile = find_map(args.build, image)
         if not mapfile:
             print(f"pgo_image image={image} result=FAIL reason=no_link_map")
-            rc = 1
+            unprofiled_images.append(image)
             continue
         t = dict(objects=0, objects_without_profile=0, functions=0,
                  with_profile=0, executed=0, lost=0)
@@ -272,16 +274,20 @@ def gate(args):
             t["lost"] += len(lost)
             lost_all += [f"{image} {os.path.basename(obj)[:-4]} {fn}" for fn in lost]
         print(f"pgo_image image={image} " + " ".join(f"{k}={v}" for k, v in t.items()))
+        if not t["with_profile"]:
+            unprofiled_images.append(image)
         for k in total:
             total[k] += t[k]
 
     floor = int(total["executed"] * APPLIED_MIN)
-    applied = (total["objects"] > 0 and total["objects_without_profile"] == 0
+    applied = (not unprofiled_images and total["objects"] > 0 and total["objects_without_profile"] == 0
                and total["with_profile"] >= floor and total["with_profile"] > 0)
     print(f"pgo_applied={'PASS' if applied else 'FAIL'} objects={total['objects']} "
           f"objects_without_profile={total['objects_without_profile']} "
           f"functions={total['functions']} with_profile={total['with_profile']} "
           f"floor={floor} executed_in_training={total['executed']}")
+    for image in unprofiled_images:
+        print(f"pgo_applied: no counts applied for {image}")
     for obj in missing:
         print(f"pgo_applied: no profile data for {obj}")
     if not applied:

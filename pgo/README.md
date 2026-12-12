@@ -36,8 +36,8 @@ build fails when:
 
 - `pgo_toolchain`: the compiler is not the one in `profile.txt`.
 - `pgo_applied`: a C file in a trained image was built without profile
-  data, or fewer than half of the functions the training ran got their
-  counts.
+  data, any trained image received no counts, or fewer than half of the
+  functions exercised in training received their counts overall.
 - `pgo_stale`: more than 40 functions the training ran were built without
   their counts. gcc drops the counts of a function that changed after the
   training.
