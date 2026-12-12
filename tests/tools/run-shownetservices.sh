@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # THE REGRESSION TEST FOR ShowNetServices.
+# -B isolated uses a private Linux link with no mDNS responders.
+# Without a backend argument the standalone test still uses SLIRP.
 # SPDX-License-Identifier: MIT
 
 set -euo pipefail
@@ -43,6 +45,16 @@ if [ -n "$REPLAY" ]; then
     REPORT="$REPLAY"
     echo "==> REPLAY of $REPORT: nothing was run, this only checks the checks"
 else
+
+# Repeated A2065 multicast filter changes close and reopen the emulator
+# backend. The SLIRP receive thread can hang on restart before the first
+# browse. Reuse the DHCPv6 fixture's private link without starting a server.
+if [ "$RUNNER" = amiberry ] && [ "$IFACE" = isolated ]; then
+    PEER=isolated
+    # shellcheck source=tools/dhcpv6-lab.sh
+    . "$ROOT/tools/dhcpv6-lab.sh"
+    IFACE="$BACKEND"
+fi
 
 for f in "$TOOLS/ToolsSmoke" "$TOOLS/AddNetInterface" "$TOOLS/ShowNetServices" \
          "$BSD"; do
@@ -197,6 +209,11 @@ waited() { # banner nth seconds description
         pass "$4 (${ms} ms)"
     fi
 }
+
+# A complete transcript alone cannot prove the requested backend opened.
+if [ "$RUN_RC" -ne 0 ]; then
+    fail "emulator returned $RUN_RC, see runner diagnostics above"
+fi
 
 EXPECTED_BLOCKS=12
 BLOCKS=$(grep -c '^===== SYS:' "$REPORT" || true)

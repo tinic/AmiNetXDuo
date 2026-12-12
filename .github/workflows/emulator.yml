@@ -528,8 +528,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
           tools/ci-arm.sh -n "ShowNetServices and its window"
-          -r AMINETXDUO_A2065 --
-          tests/tools/run-shownetservices.sh -b build/ci/default
+          -R AMINETXDUO_A2065 --
+          tests/tools/run-shownetservices.sh -b build/ci/default -B isolated
 
       # Every QUIET in the tree, each command run twice and the two outputs
       # compared.  Eleven of them gated their own error messages behind the
