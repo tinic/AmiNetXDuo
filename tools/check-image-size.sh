@@ -339,11 +339,13 @@ BUDGETS=(
     # the fat drawer is judged on (PiStorm, 68020 and up); the numbers are
     # in the CHANGELOG.
     "fat:src/bsdsocket/bsdsocket.library:620000"
-    "fat:src/netdev/anxnet.device:74000"
+    # rc28 with its A1200 profile and -O2: anxnet 75,164 and TLS 285,920.
+    # Retain the compiler's profile-guided inlining and loop optimisations.
+    "fat:src/netdev/anxnet.device:76000"
     "fat:src/netdev/anxgenet.device:55000"
     "fat:src/wifipi/anxwifipi.device:71000"
     "fat:src/usergroup/usergroup.library:15360"
-    "fat:src/tlslib/tls.library:276000"
+    "fat:src/tlslib/tls.library:288000"
     # UpdateAmiNetXDuo in C/fat: 38,288 with CHECK and one key, 2026-11-18;
     # 63,900 with INSTALL the same day; 78,664 with BOOT and CONFIRM.
     # 69,168 without a key with the startup requester (#497 PR 7).

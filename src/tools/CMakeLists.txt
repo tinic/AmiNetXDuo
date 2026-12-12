@@ -427,6 +427,12 @@ aminetxduo_add_tool(tool_updateaminetxduo UpdateAmiNetXDuo RT
             "${CMAKE_SOURCE_DIR}/src/crypto68k/c68k_25519.c"
             "${CMAKE_SOURCE_DIR}/src/crypto68k/c68k_sha256.c"
             "${AMINETXDUO_NETXDUO}/crypto_libraries/src/nx_crypto_sha5.c")
+# The updater runs at boot and has no training counts. rc28's automatic
+# inlining at -O2 grew it to 99 KB. Keep explicit inline helpers and -O2.
+if(AMINETXDUO_OPT STREQUAL "O2")
+    target_compile_options(tool_updateaminetxduo PRIVATE
+        "$<$<COMPILE_LANGUAGE:C>:-fno-inline-functions;-fno-inline-small-functions>")
+endif()
 target_compile_definitions(tool_updateaminetxduo PRIVATE NX_CRYPTO_STANDALONE_ENABLE)
 target_include_directories(tool_updateaminetxduo PRIVATE
     "${CMAKE_SOURCE_DIR}/include"
