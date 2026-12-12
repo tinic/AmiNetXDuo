@@ -1094,5 +1094,6 @@ char *colon(char *path)
  * these.  They fail explicitly; normal local<->remote copies use do_cmd(). */
 pid_t fork(void)  { errno = ENOSYS; return -1; }
 pid_t vfork(void) { errno = ENOSYS; return -1; }
-int pipe(int fds[2]) { (void)fds; errno = ENOSYS; return -1; }
+extern __typeof__(pipe) __wrap_pipe;
+int __wrap_pipe(int fds[2]) { (void)fds; errno = ENOSYS; return -1; }
 int dup2(int from, int to) { (void)from; (void)to; errno = ENOSYS; return -1; }

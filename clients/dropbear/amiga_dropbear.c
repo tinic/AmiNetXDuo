@@ -1730,7 +1730,10 @@ int select(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 /* Eight pairs: a server makes a childpipe per connection plus ses.signal_pipe,
    and a command adds three more.  fds[0] is the read end and fds[1] the write
    end, and PIPE_IS_READ() depends on the read end being the even one. */
-int pipe(int fds[2])
+/* rc28 newlib supplies pipe in a shared object. Dropbear must still
+   allocate our descriptor pairs for the select and I/O wrappers. */
+extern __typeof__(pipe) __wrap_pipe;
+int __wrap_pipe(int fds[2])
 {
     int i;
 
@@ -2019,18 +2022,18 @@ int __wrap_spawn_command(void (*exec_fn)(const void *user_data),
         return DB_FAILURE;
     }
 
-    if (pipe(in) != 0)
+    if (__wrap_pipe(in) != 0)
     {
         Close(cmd_out);
         return DB_FAILURE;
     }
-    if (pipe(out) != 0)
+    if (__wrap_pipe(out) != 0)
     {
         (void)__wrap_close(in[0]); (void)__wrap_close(in[1]);
         Close(cmd_out);
         return DB_FAILURE;
     }
-    if (pipe(err) != 0)
+    if (__wrap_pipe(err) != 0)
     {
         (void)__wrap_close(in[0]);  (void)__wrap_close(in[1]);
         (void)__wrap_close(out[0]); (void)__wrap_close(out[1]);
@@ -2219,7 +2222,7 @@ int getrlimit(int resource, struct rlimit *lim)
     return 0;
 }
 
-int setrlimit(int resource, struct rlimit *lim)
+int setrlimit(int resource, const struct rlimit *lim)
 {
     (void)resource;
     (void)lim;

@@ -7,6 +7,10 @@ are history.
 
 ## Unreleased
 
+- The Full, Minimal and Micro socket libraries take less space on disk with
+  AmigaPorts 16.2-rc28. The SSH and SCP clients keep their Amiga pipe handling
+  with the new runtime. The Fat build uses a new profile for this compiler.
+
 - The CPU profiler is now Geiger, the same profiler in its own repository
   (https://github.com/tinic/geiger). The archive has `Developer/Geiger/`
   in place of `Developer/Profile/`: `Profile` is now `Geiger`, and

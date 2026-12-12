@@ -14,7 +14,7 @@ manifest="$dir/release-candidate.txt"
     exit 1
 }
 
-for key in source_sha version compound_version toolchain_sha archive archive_sha256 \
+for key in source_sha version compound_version toolchain_sha fat_profile_sha256 archive archive_sha256 \
            update_manifest_sha256 update_full update_full_sha256 \
            update_fat update_fat_sha256 update_minimal update_minimal_sha256 \
            update_micro update_micro_sha256 update_test_key; do
@@ -61,6 +61,12 @@ hash_file() {
     else
         shasum -a 256 "$1" | cut -d' ' -f1
     fi
+}
+# PGO training is source-controlled. A docs-only fallback has the same profile.
+profile_hash=$(hash_file "$ROOT/pgo/fat/profile.pgo")
+[ "$profile_hash" = "$(value fat_profile_sha256)" ] || {
+    echo "release_candidate=FAIL wrong_fat_profile" >&2
+    exit 1
 }
 got_hash=$(hash_file "$archive")
 [ "$got_hash" = "$want_hash" ] || {

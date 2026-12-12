@@ -1,10 +1,10 @@
 # The training run of pgo/fat/profile.pgo, written by
 # tests/tools/run-pgo-train-all.sh.  tools/check-pgo.py reads it.
 flavour=fat
-compiler=m68k-amigaos-gcc (AmigaDev 16.2-rc25) 16.2.1b 20261010182711
+compiler=m68k-amigaos-gcc (AmigaDev 16.2-rc28) 16.2.1b 20261010182711
 images=anxnet,bsdsocket,httpd,tls
 legs=A1200:a2065 A1200:xsurf100z2 A1200:ne2000_pcmcia
-source=d56323f4f6e5
+source=e828e4b8f13e
 kbytes=2048
 objects=722
-functions_executed=1954
+functions_executed=1620
