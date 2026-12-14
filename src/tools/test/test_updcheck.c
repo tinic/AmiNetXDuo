@@ -512,6 +512,8 @@ static void test_output_value(void)
     CHECK(!upd_output_value("", 0, "update=", v, sizeof(v)));
 }
 
+int test_updprefs_file(void);
+
 int main(void)
 {
     test_settings();
@@ -522,6 +524,7 @@ int main(void)
     test_said();
     test_stack();
     test_fetch_result();
+    CHECK(test_updprefs_file() == 0);
     test_prefs_set();
     test_prefs_page();
     test_output_value();

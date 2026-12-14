@@ -12,7 +12,6 @@
 #include "tools.h"
 #include "netprefs_text.h"
 #include "netprefs_layout.h"
-#include "updprefs.h"
 #include "aminetxduo/version.h"
 
 #include <exec/libraries.h>
@@ -38,6 +37,7 @@
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <utility/tagitem.h>
+#include "updprefs_file.h"
 
 const char *const tool_name = "NetPrefs";
 
@@ -1051,6 +1051,8 @@ static LONG run_command(const char *command, const char *name, BOOL quiet)
 static char np_upd_tmp[NP_UPD_MAX];
 static char np_upd_out[NP_UPD_MAX];
 static BOOL np_upd_auto = TRUE;
+static BOOL np_active_auto;
+static ULONG np_active_channel;
 static ULONG np_upd_channel;            /* np_channel_labels[] */
 
 /* The settings into np_upd_auto and np_upd_channel: ENV: first, then
@@ -1084,27 +1086,26 @@ static VOID load_updates(VOID)
 /* AUTO= and CHANNEL= into <dir>AmiNetXDuo/Update, the rest kept. */
 static BOOL write_updates(const char *dir)
 {
-    char  path[40];
-    char *old = NULL;
-    ULONG len = 0, n;
+    static char input[NP_UPD_MAX + 1];
+    char path[40], error[128];
+    LONG err;
 
     tool_copy_string(path, sizeof(path), dir);
     tool_copy_string(path + text_len(path), sizeof(path) - text_len(path),
-                     "AmiNetXDuo");
-    if (!ensure_dir(path)) return FALSE;
-    tool_copy_string(path + text_len(path), sizeof(path) - text_len(path),
-                     "/Update");
-    if (quiet_exists(path))
+                     "AmiNetXDuo/Update");
+    err = upd_write_prefs(path, np_upd_auto ? "AUTO=ON" : "AUTO=OFF",
+                          np_upd_channel ? "CHANNEL=PRERELEASE" : "CHANNEL=RELEASE",
+                          input, NP_UPD_MAX, np_upd_tmp, np_upd_out, NP_UPD_MAX);
+    if (!err) return TRUE;
+    if (!Fault(err, (CONST_STRPTR)path, (STRPTR)error, sizeof(error)))
     {
-        old = read_file(path, &len, FALSE);
-        if (old == NULL) return FALSE;
+        tool_copy_string(error, sizeof(error), path);
+        tool_copy_string(error + text_len(error), sizeof(error) - text_len(error),
+                         " error ");
+        decimal((ULONG)err, error + text_len(error), sizeof(error) - text_len(error));
     }
-    n = upd_prefs_set2(old != NULL ? old : "", len,
-                       np_upd_auto ? "AUTO=ON" : "AUTO=OFF",
-                       np_upd_channel ? "CHANNEL=PRERELEASE" : "CHANNEL=RELEASE",
-                       np_upd_tmp, np_upd_out, NP_UPD_MAX);
-    if (old != NULL) ami_free(old);
-    return n != 0 && replace_file(path, np_upd_out, n);
+    requester(error);
+    return FALSE;
 }
 
 /* Save (archive) or Use: the page's two settings written. */
@@ -1112,10 +1113,9 @@ static BOOL save_updates(BOOL archive)
 {
     np_upd_auto = checked(np.g_upd_auto);
     if ((archive && !write_updates("ENVARC:")) || !write_updates("ENV:"))
-    {
-        requester("The update settings could not be written.");
         return FALSE;
-    }
+    np_active_auto = np_upd_auto;
+    np_active_channel = np_upd_channel;
     set_status(archive ? "Update settings saved." : "Update settings in use.");
     return TRUE;
 }
@@ -1165,7 +1165,10 @@ static VOID check_now(VOID)
     const char *v;
     LONG        len;
 
-    if (!save_updates(FALSE)) return;
+    /* Check Now can read the current settings even on a read-only ENV:. */
+    if ((checked(np.g_upd_auto) != np_active_auto ||
+         np_upd_channel != np_active_channel) && !save_updates(FALSE))
+        return;
     set_status("Checking for updates...");
     len = run_updater("CHECK");
     set_status("");
@@ -2777,6 +2780,8 @@ static int netprefs_run(void)
 
     scan_interfaces();
     load_updates();
+    np_active_auto = np_upd_auto;
+    np_active_channel = np_upd_channel;
     if (!make_window())
     {
         requester("Cannot open window: needs a 640x200 Workbench screen and "

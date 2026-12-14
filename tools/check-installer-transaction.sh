@@ -184,6 +184,12 @@ bad |= order("upd_install", body(ua, "upd_install"), [
     ("swap",     r'upd_forward\(in\.je'),
     ("trial",    r'upd_state_trial\(\)'),
 ])
+# A failed SETKEY must not fall through to a destructive Installer write.
+prefs = '\n'.join(lines).split('(set UPD_PREFS ', 1)[-1].split('(complete 100)', 1)[0]
+if (' SETKEY"' not in prefs or '(message ' not in prefs or
+        re.search(r'\((textfile|delete|abort)\b', prefs, re.I)):
+    print("  !! update preferences: expected SETKEY and a nonfatal warning only")
+    bad = 1
 print("installer_txn=%s" % ("FAIL" if bad else "PASS"))
 sys.exit(1 if bad else 0)
 PY

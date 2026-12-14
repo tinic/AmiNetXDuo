@@ -7,6 +7,10 @@ are history.
 
 ## Unreleased
 
+- A locked update settings file no longer stops installation. The installer
+  warns if it cannot save the choice and preserves other settings. NetPrefs
+  lets Check Now run without writing unchanged preferences (#537).
+
 ## 1.0.0
 
 - The Full, Minimal and Micro socket libraries take less space on disk with

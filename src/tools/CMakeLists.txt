@@ -1234,6 +1234,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     # and the verdict over signed manifests.
     add_executable(test_updcheck
         test/test_updcheck.c
+        test/test_updprefs_file.c
         updcheck.c
         updsig.c
         updmanifest.c
