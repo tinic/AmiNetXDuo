@@ -5,7 +5,7 @@ copy files with `scp`, or open Workbench in a browser on another computer.
 AmiNetXDuo provides `bsdsocket.library` for classic AmigaOS, with IPv4 and
 optional IPv6.
 
-**[Download 1.0.0-rc7](https://github.com/tinic/AmiNetXDuo/releases/tag/v1.0.0-rc7)** · [Installation](#get-connected) · [Network cards](#network-cards) · [Manual](docs/user/AmiNetXDuo.guide) · [Release notes](CHANGELOG.md)
+**[Download the latest stable release](https://github.com/tinic/AmiNetXDuo/releases/latest)** · [Installation](#get-connected) · [Network cards](#network-cards) · [Manual](docs/user/AmiNetXDuo.guide) · [Release notes](CHANGELOG.md)
 
 | A 1 MB A500 online | Workbench in a browser |
 |:---:|:---:|
@@ -29,7 +29,7 @@ machine. If you need IPv6 or HTTPS, choose Everything or Fat.
 
 ## Get connected
 
-1. Download **`AmiNetXDuo-1.0.0-rc7.lha`** from the [rc7 release](https://github.com/tinic/AmiNetXDuo/releases/tag/v1.0.0-rc7). The nightly build is for testing.
+1. Download the **`.lha` archive** from the [latest stable release](https://github.com/tinic/AmiNetXDuo/releases/latest). The nightly build is for testing.
 2. Unpack the archive on your Amiga and double-click **Install-AmiNetXDuo**.
 3. Select your network card and keep **DHCP** if your router assigns addresses. Leave the web server off for now.
 4. Restart if you enabled networking at boot. Otherwise run `Execute S:Network-Startup` in a Shell to start the network manually.
